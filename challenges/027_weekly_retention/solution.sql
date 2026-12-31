@@ -4,7 +4,7 @@
 
 WITH weekly_active AS (
   SELECT
-    date(order_date, 'weekday 1', '-7 days') AS week_start,  -- Monday week start
+    date(order_date, '-6 days', 'weekday 1') AS week_start,  -- Monday week start
     customer_id
   FROM orders
   GROUP BY week_start, customer_id
@@ -30,9 +30,11 @@ final AS (
   SELECT
     wc.week_start,
     wc.active_customers,
-    LAG(wc.active_customers) OVER (ORDER BY wc.week_start) AS prev_week_active,
+    prior.active_customers AS prev_week_active,
     COALESCE(r.retained_from_prev, 0) AS retained_from_prev
   FROM weekly_counts wc
+  LEFT JOIN weekly_counts prior
+    ON prior.week_start = date(wc.week_start, '-7 days')
   LEFT JOIN retained r
     ON r.week_start = wc.week_start
 )

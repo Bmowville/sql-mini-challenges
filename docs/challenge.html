@@ -6,111 +6,67 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta
       name="description"
-      content="Read SQL Mini Challenges prompts, schemas, solutions, and expected outputs in a static challenge viewer."
+      content="Edit and run 40 SQLite challenges in your browser. Compare your results with the expected tables."
     >
     <title>Challenge Viewer | SQL Mini Challenges</title>
     <link rel="stylesheet" href="site.css?v=20260606-nav">
+    <link rel="stylesheet" href="viewer.css">
     <script src="challenge-finder.js?v=20260606-nav" defer></script>
-    <script src="challenge-viewer.js?v=20260606-nav" defer></script>
+    <script src="challenge-viewer.js?v=20261230" defer></script>
   </head>
   <body>
     <header class="site-header">
       <nav class="nav" aria-label="Primary navigation">
         <a class="brand" href="index.html">SQL Mini Challenges</a>
         <div class="nav-links">
-          <a href="index.html">Home</a>
           <a href="index.html#challenge-finder">Finder</a>
-          <a href="challenge.html">Viewer</a>
-          <a href="https://github.com/Bmowville/sql-mini-challenges#challenge-index">Challenge Index</a>
-          <a href="https://github.com/Bmowville/sql-mini-challenges/blob/main/docs/learning-paths.md">Learning Paths</a>
           <a class="nav-cta" href="https://github.com/Bmowville/sql-mini-challenges">GitHub</a>
         </div>
       </nav>
     </header>
 
-    <main class="viewer-main" data-challenge-viewer>
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a href="index.html">Home</a>
-        <span>/</span>
-        <a href="index.html#challenge-finder">Finder</a>
-        <span>/</span>
-        <span data-breadcrumb-current>Challenge viewer</span>
-      </nav>
-
-      <section class="viewer-hero" aria-labelledby="viewer-title">
-        <div>
-          <p class="eyebrow" data-viewer-kicker>Challenge viewer</p>
-          <h1 id="viewer-title" data-viewer-title>Loading challenge...</h1>
-          <p class="lead" data-viewer-focus></p>
-          <div class="viewer-meta" aria-label="Challenge metadata">
-            <span data-viewer-id></span>
-            <span data-viewer-skill></span>
-            <span data-viewer-difficulty></span>
-          </div>
-          <div class="actions" aria-label="Challenge links">
-            <a class="button primary" data-github-link href="https://github.com/Bmowville/sql-mini-challenges">Open on GitHub</a>
-            <a class="button" href="index.html#challenge-finder">Back to Finder</a>
-            <a class="button" href="index.html">Home</a>
-          </div>
-          <div class="viewer-sequence" aria-label="Adjacent challenges">
-            <a class="button" data-previous-challenge href="challenge.html">Previous challenge</a>
-            <a class="button" data-next-challenge href="challenge.html">Next challenge</a>
-          </div>
-        </div>
-        <aside class="viewer-run-card" aria-labelledby="run-heading">
-          <p class="eyebrow">Run locally</p>
-          <h2 id="run-heading">Copy the files into SQLite.</h2>
-          <pre class="command"><code data-run-command>Loading command...</code></pre>
-        </aside>
-      </section>
-
-      <section class="content-section viewer-section" aria-labelledby="files-heading">
-        <div class="section-heading">
-          <p class="eyebrow">Challenge files</p>
-          <h2 id="files-heading">Read the prompt, inspect the SQL, then compare expected output.</h2>
-          <p class="section-copy">
-            These tabs load from the repository source of truth, so the viewer stays aligned with the validated challenge folders.
-          </p>
-        </div>
-
-        <div class="viewer-status" data-viewer-status role="status" aria-live="polite">Loading challenge files...</div>
-
-        <div class="viewer-panel">
-          <div class="viewer-picker">
-            <label>
-              <span>Jump to challenge</span>
-              <select data-challenge-select aria-label="Jump to challenge"></select>
-            </label>
-          </div>
-
-          <div class="viewer-tabs" role="tablist" aria-label="Challenge file tabs">
-            <button class="tab-button" type="button" role="tab" aria-selected="true" data-file-tab="readme">README</button>
-            <button class="tab-button" type="button" role="tab" aria-selected="false" data-file-tab="schema">schema.sql</button>
-            <button class="tab-button" type="button" role="tab" aria-selected="false" data-file-tab="solution">solution.sql</button>
-            <button class="tab-button" type="button" role="tab" aria-selected="false" data-file-tab="expected">expected.json</button>
-          </div>
-
-          <div class="viewer-toolbar">
-            <span data-file-label>README.md</span>
-            <div class="viewer-toolbar-actions">
-              <button class="button" type="button" data-copy-file>Copy file</button>
-              <a class="button" data-raw-link href="https://github.com/Bmowville/sql-mini-challenges">Open raw</a>
-            </div>
-          </div>
-
-          <div class="viewer-content" data-file-content tabindex="0"></div>
-        </div>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <span>Built for local SQL practice and review.</span>
-      <div class="footer-links" aria-label="Footer navigation">
-        <a href="index.html">Home</a>
-        <a href="index.html#challenge-finder">Finder</a>
-        <a href="challenge.html">Viewer</a>
-        <a href="https://github.com/Bmowville/sql-mini-challenges">Repository</a>
+    <main class="lab">
+      <div class="switcher">
+        <a id="prev" aria-label="Previous challenge">Prev</a>
+        <select id="choice" aria-label="Choose a challenge"></select>
+        <a id="next" aria-label="Next challenge">Next</a>
       </div>
-    </footer>
+      <section aria-labelledby="problem">
+        <p id="level" class="eyebrow"></p>
+        <h1 id="problem">Loading challenge...</h1>
+        <p id="brief"></p>
+        <details id="more"><summary>Full prompt</summary><p id="question"></p></details>
+      </section>
+      <div id="desk" hidden>
+        <div class="switcher" role="group" aria-label="Challenge view">
+          <button data-view="expected" aria-pressed="true">Results</button>
+          <button data-view="query" aria-pressed="false">Query</button>
+          <button data-view="tables" aria-pressed="false">Tables</button>
+        </div>
+        <div id="editor" hidden>
+          <label for="query">Edit the query and run it on a fresh copy of the practice data.</label>
+          <textarea id="query" spellcheck="false" autocapitalize="off" rows="10"></textarea>
+          <div class="toolbar">
+            <button id="run" class="primary">Run SQL</button>
+            <button id="reset">Reset query</button>
+            <button id="copy">Copy</button>
+          </div>
+        </div>
+        <pre id="tables" hidden tabindex="0"></pre>
+        <p id="status" role="status"></p>
+        <div id="panel"></div>
+        <details>
+          <summary>Run locally with SQLite</summary>
+          <p>Open the challenge folder in a terminal. Start SQLite with <code>sqlite3 :memory:</code> and enter these commands.</p>
+          <pre>.headers on
+.mode column
+.read schema.sql
+.read solution.sql</pre>
+        </details>
+        <div class="toolbar"><a id="source">Challenge on GitHub</a>
+        <a href="index.html#challenge-finder">Find another problem</a></div>
+        <p>Queries run in your browser using <a href="https://sql.js.org/">sql.js</a>. Each run starts with the original data.</p>
+      </div>
+    </main>
   </body>
 </html>

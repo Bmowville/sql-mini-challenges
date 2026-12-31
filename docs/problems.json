@@ -1,0 +1,2744 @@
+{
+  "001_passenger_survival": {
+    "question": "Calculate survival rate by sex and passenger_class (Titanic-style aggregation).",
+    "tables": "-- Challenge 001: Passenger survival by class (Titanic-style)\n\nDROP TABLE IF EXISTS passengers;\n\nCREATE TABLE passengers (\n  passenger_id INTEGER PRIMARY KEY,\n  sex TEXT NOT NULL,\n  passenger_class INTEGER NOT NULL,   -- 1, 2, 3\n  age REAL,\n  survived INTEGER NOT NULL           -- 0/1\n);\n\nINSERT INTO passengers (passenger_id, sex, passenger_class, age, survived) VALUES\n  (1, 'female', 1, 29, 1),\n  (2, 'female', 1, 35, 1),\n  (3, 'female', 2, 28, 1),\n  (4, 'female', 3, 20, 1),\n  (5, 'male',   1, 42, 0),\n  (6, 'male',   2, 30, 0),\n  (7, 'male',   3, 25, 0),\n  (8, 'male',   3, 27, 0);",
+    "query": "-- Goal: survival rate by sex + passenger_class\n\nSELECT\n  sex,\n  passenger_class,\n  COUNT(*) AS total_passengers,\n  ROUND(AVG(age), 2) AS avg_age,\n  ROUND(100.0 * AVG(survived), 2) AS survival_rate_pct\nFROM passengers\nGROUP BY sex, passenger_class\nORDER BY sex, passenger_class;",
+    "expected": [
+      {
+        "columns": [
+          "sex",
+          "passenger_class",
+          "total_passengers",
+          "avg_age",
+          "survival_rate_pct"
+        ],
+        "rows": [
+          [
+            "female",
+            1,
+            2,
+            32.0,
+            100.0
+          ],
+          [
+            "female",
+            2,
+            1,
+            28.0,
+            100.0
+          ],
+          [
+            "female",
+            3,
+            1,
+            20.0,
+            100.0
+          ],
+          [
+            "male",
+            1,
+            1,
+            42.0,
+            0.0
+          ],
+          [
+            "male",
+            2,
+            1,
+            30.0,
+            0.0
+          ],
+          [
+            "male",
+            3,
+            2,
+            26.0,
+            0.0
+          ]
+        ]
+      }
+    ]
+  },
+  "002_top_customers": {
+    "question": "Rank customers by total spend and return the top customers (window function).",
+    "tables": "-- Challenge 002: Top customers by total spend (window function)\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id TEXT NOT NULL,\n  order_date TEXT NOT NULL,   -- ISO date string\n  amount_usd REAL NOT NULL\n);\n\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 'C001', '2026-01-01', 24.50),\n  (2, 'C002', '2026-01-02', 120.00),\n  (3, 'C001', '2026-01-03', 75.25),\n  (4, 'C003', '2026-01-03', 10.00),\n  (5, 'C002', '2026-01-04', 15.00),\n  (6, 'C004', '2026-01-04', 300.00),\n  (7, 'C003', '2026-01-05', 80.00),\n  (8, 'C005', '2026-01-05', 55.00);",
+    "query": "-- Goal: rank customers by total spend and return the top 3\n\nWITH customer_totals AS (\n  SELECT\n    customer_id,\n    ROUND(SUM(amount_usd), 2) AS total_spend_usd\n  FROM orders\n  GROUP BY customer_id\n),\nranked AS (\n  SELECT\n    customer_id,\n    total_spend_usd,\n    DENSE_RANK() OVER (ORDER BY total_spend_usd DESC) AS spend_rank\n  FROM customer_totals\n)\nSELECT\n  customer_id,\n  total_spend_usd,\n  spend_rank\nFROM ranked\nWHERE spend_rank <= 3\nORDER BY spend_rank, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "total_spend_usd",
+          "spend_rank"
+        ],
+        "rows": [
+          [
+            "C004",
+            300.0,
+            1
+          ],
+          [
+            "C002",
+            135.0,
+            2
+          ],
+          [
+            "C001",
+            99.75,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "003_customer_retention": {
+    "question": "Find customers who purchased in consecutive months.",
+    "tables": "-- Challenge 003: Customer retention (repeat customers by month)\n-- Goal: find customers who purchased in consecutive months (retention)\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT    NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd   REAL    NOT NULL\n);\n\n-- Sample data across multiple months\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-05', 25.00),\n  (2, 101, '2024-02-10', 40.00),\n  (3, 101, '2024-04-02', 15.00),\n\n  (4, 102, '2024-01-20', 60.00),\n  (5, 102, '2024-03-01', 35.00),\n\n  (6, 103, '2024-02-14', 22.00),\n  (7, 103, '2024-03-18', 18.00),\n  (8, 103, '2024-04-22', 55.00),\n\n  (9, 104, '2024-01-11', 80.00),\n  (10,104, '2024-02-25', 20.00),\n\n  (11,105, '2024-03-09', 44.00);",
+    "query": "-- Challenge 003: Customer retention (repeat customers by month)\n-- Goal: list customers who ordered in consecutive months\n\nWITH monthly_orders AS (\n  SELECT\n    customer_id,\n    date(order_date, 'start of month') AS month_start,\n    strftime('%Y-%m', date(order_date, 'start of month')) AS ym,\n    (CAST(strftime('%Y', date(order_date, 'start of month')) AS INTEGER) * 12)\n      + CAST(strftime('%m', date(order_date, 'start of month')) AS INTEGER) AS ym_idx\n  FROM orders\n  GROUP BY customer_id, ym\n),\nranked AS (\n  SELECT\n    customer_id,\n    ym,\n    ym_idx,\n    LAG(ym)     OVER (PARTITION BY customer_id ORDER BY ym_idx) AS prev_ym,\n    LAG(ym_idx) OVER (PARTITION BY customer_id ORDER BY ym_idx) AS prev_ym_idx\n  FROM monthly_orders\n)\nSELECT\n  customer_id,\n  prev_ym AS from_month,\n  ym      AS to_month\nFROM ranked\nWHERE prev_ym_idx IS NOT NULL\n  AND (ym_idx - prev_ym_idx) = 1\nORDER BY customer_id, from_month;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "from_month",
+          "to_month"
+        ],
+        "rows": [
+          [
+            101,
+            "2024-01",
+            "2024-02"
+          ],
+          [
+            103,
+            "2024-02",
+            "2024-03"
+          ],
+          [
+            103,
+            "2024-03",
+            "2024-04"
+          ],
+          [
+            104,
+            "2024-01",
+            "2024-02"
+          ]
+        ]
+      }
+    ]
+  },
+  "004_cohort_retention": {
+    "question": "For each signup month (cohort), count how many users are active in month 0, 1, 2… after signup.",
+    "tables": "-- Challenge 004: Cohort retention (users active by month after signup)\n\nDROP TABLE IF EXISTS users;\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE users (\n  user_id INTEGER PRIMARY KEY,\n  signup_date TEXT NOT NULL          -- YYYY-MM-DD\n);\n\nCREATE TABLE events (\n  event_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  event_date TEXT NOT NULL,          -- YYYY-MM-DD\n  event_type TEXT NOT NULL,\n  FOREIGN KEY (user_id) REFERENCES users(user_id)\n);\n\nINSERT INTO users (user_id, signup_date) VALUES\n  (1, '2024-01-10'),\n  (2, '2024-01-18'),\n  (3, '2024-02-05'),\n  (4, '2024-02-20'),\n  (5, '2024-03-02');\n\n-- \"Active\" = any event in that month\nINSERT INTO events (event_id, user_id, event_date, event_type) VALUES\n  (1, 1, '2024-01-15', 'login'),\n  (2, 1, '2024-02-10', 'login'),\n  (3, 1, '2024-03-01', 'purchase'),\n\n  (4, 2, '2024-01-20', 'login'),\n  (5, 2, '2024-02-25', 'login'),\n\n  (6, 3, '2024-02-10', 'login'),\n  (7, 3, '2024-03-12', 'login'),\n\n  (8, 4, '2024-02-22', 'login'),\n\n  (9, 5, '2024-03-05', 'login'),\n  (10,5, '2024-04-07', 'login');",
+    "query": "-- Challenge 004: Cohort retention (users active by month after signup)\n-- Output: for each signup cohort month, count active users at month_offset 0,1,2...\n\nWITH cohorts AS (\n  SELECT\n    user_id,\n    date(signup_date, 'start of month') AS cohort_month\n  FROM users\n),\nactivity AS (\n  SELECT\n    e.user_id,\n    date(e.event_date, 'start of month') AS activity_month\n  FROM events e\n  GROUP BY e.user_id, activity_month\n),\njoined AS (\n  SELECT\n    c.cohort_month,\n    a.user_id,\n    a.activity_month,\n    (\n      (CAST(strftime('%Y', a.activity_month) AS INTEGER) * 12 + CAST(strftime('%m', a.activity_month) AS INTEGER))\n      - (CAST(strftime('%Y', c.cohort_month) AS INTEGER) * 12 + CAST(strftime('%m', c.cohort_month) AS INTEGER))\n    ) AS month_offset\n  FROM cohorts c\n  JOIN activity a\n    ON a.user_id = c.user_id\n  WHERE a.activity_month >= c.cohort_month\n),\nretention AS (\n  SELECT\n    cohort_month,\n    month_offset,\n    COUNT(DISTINCT user_id) AS active_users\n  FROM joined\n  GROUP BY cohort_month, month_offset\n)\nSELECT\n  strftime('%Y-%m', cohort_month) AS cohort,\n  month_offset,\n  active_users\nFROM retention\nORDER BY cohort_month, month_offset;",
+    "expected": [
+      {
+        "columns": [
+          "cohort",
+          "month_offset",
+          "active_users"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            0,
+            2
+          ],
+          [
+            "2024-01",
+            1,
+            2
+          ],
+          [
+            "2024-01",
+            2,
+            1
+          ],
+          [
+            "2024-02",
+            0,
+            2
+          ],
+          [
+            "2024-02",
+            1,
+            1
+          ],
+          [
+            "2024-03",
+            0,
+            1
+          ],
+          [
+            "2024-03",
+            1,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "005_daily_revenue": {
+    "question": "Calculate daily revenue and a 7-day rolling total (or average) using window functions.",
+    "tables": "-- Challenge 005: Daily revenue (grouping + date handling)\n-- Goal: total revenue per day and 7-day rolling revenue\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  order_date  TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd  REAL NOT NULL\n);\n\n-- Sample data across multiple days\nINSERT INTO orders (order_id, order_date, amount_usd) VALUES\n  (1, '2024-01-01', 25.00),\n  (2, '2024-01-01', 10.00),\n  (3, '2024-01-02', 15.50),\n  (4, '2024-01-03', 40.00),\n  (5, '2024-01-03', 5.00),\n  (6, '2024-01-04', 12.00),\n  (7, '2024-01-06', 30.00),\n  (8, '2024-01-07', 8.25),\n  (9, '2024-01-07', 19.75),\n  (10, '2024-01-08', 22.00);",
+    "query": "-- Challenge 005: Daily revenue\n-- Output: one row per day with daily revenue + 7-day rolling revenue (including that day)\n\nWITH daily AS (\n  SELECT\n    order_date,\n    ROUND(SUM(amount_usd), 2) AS daily_revenue_usd\n  FROM orders\n  GROUP BY order_date\n),\nwith_roll AS (\n  SELECT\n    order_date,\n    daily_revenue_usd,\n    ROUND(\n      SUM(daily_revenue_usd) OVER (\n        ORDER BY order_date\n        ROWS BETWEEN 6 PRECEDING AND CURRENT ROW\n      ),\n      2\n    ) AS rolling_7d_revenue_usd\n  FROM daily\n)\nSELECT\n  order_date,\n  daily_revenue_usd,\n  rolling_7d_revenue_usd\nFROM with_roll\nORDER BY order_date;",
+    "expected": [
+      {
+        "columns": [
+          "order_date",
+          "daily_revenue_usd",
+          "rolling_7d_revenue_usd"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            35.0,
+            35.0
+          ],
+          [
+            "2024-01-02",
+            15.5,
+            50.5
+          ],
+          [
+            "2024-01-03",
+            45.0,
+            95.5
+          ],
+          [
+            "2024-01-04",
+            12.0,
+            107.5
+          ],
+          [
+            "2024-01-06",
+            30.0,
+            137.5
+          ],
+          [
+            "2024-01-07",
+            28.0,
+            165.5
+          ],
+          [
+            "2024-01-08",
+            22.0,
+            187.5
+          ]
+        ]
+      }
+    ]
+  },
+  "006_funnel_conversion": {
+    "question": "Count users at each funnel stage and compute conversion rates:\nview → add_to_cart → purchase.",
+    "tables": "-- Challenge 006: Funnel conversion rates\n-- Goal: compute conversion rates from view -> add_to_cart -> purchase\n\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE events (\n  event_id   INTEGER PRIMARY KEY,\n  user_id    INTEGER NOT NULL,\n  event_date TEXT NOT NULL,   -- YYYY-MM-DD\n  event_type TEXT NOT NULL    -- view, add_to_cart, purchase\n);\n\nINSERT INTO events (event_id, user_id, event_date, event_type) VALUES\n  (1,  1, '2024-01-01', 'view'),\n  (2,  1, '2024-01-01', 'add_to_cart'),\n  (3,  1, '2024-01-02', 'purchase'),\n\n  (4,  2, '2024-01-01', 'view'),\n  (5,  2, '2024-01-03', 'add_to_cart'),\n\n  (6,  3, '2024-01-02', 'view'),\n\n  (7,  4, '2024-01-02', 'view'),\n  (8,  4, '2024-01-02', 'add_to_cart'),\n  (9,  4, '2024-01-04', 'purchase'),\n\n  (10, 5, '2024-01-03', 'view'),\n  (11, 5, '2024-01-03', 'add_to_cart'),\n  (12, 6, '2024-01-04', 'view');",
+    "query": "-- Challenge 006: Funnel conversion rates\n-- Output: users at each stage + conversion rates between stages\n\nWITH stage_users AS (\n  SELECT\n    event_type,\n    COUNT(DISTINCT user_id) AS users\n  FROM events\n  WHERE event_type IN ('view', 'add_to_cart', 'purchase')\n  GROUP BY event_type\n),\npivot AS (\n  SELECT\n    MAX(CASE WHEN event_type = 'view' THEN users END)        AS view_users,\n    MAX(CASE WHEN event_type = 'add_to_cart' THEN users END) AS cart_users,\n    MAX(CASE WHEN event_type = 'purchase' THEN users END)    AS purchase_users\n  FROM stage_users\n)\nSELECT\n  view_users,\n  cart_users,\n  purchase_users,\n  ROUND(1.0 * cart_users / NULLIF(view_users, 0), 4)      AS view_to_cart_rate,\n  ROUND(1.0 * purchase_users / NULLIF(cart_users, 0), 4)  AS cart_to_purchase_rate,\n  ROUND(1.0 * purchase_users / NULLIF(view_users, 0), 4)  AS view_to_purchase_rate\nFROM pivot;",
+    "expected": [
+      {
+        "columns": [
+          "view_users",
+          "cart_users",
+          "purchase_users",
+          "view_to_cart_rate",
+          "cart_to_purchase_rate",
+          "view_to_purchase_rate"
+        ],
+        "rows": [
+          [
+            6,
+            4,
+            2,
+            0.6667,
+            0.5,
+            0.3333
+          ]
+        ]
+      }
+    ]
+  },
+  "007_category_revenue_share": {
+    "question": "Compute revenue by product category and each category’s percent of total revenue.",
+    "tables": "-- Challenge 007: Category revenue share (% of total)\n-- Goal: compute revenue by category and percent of total revenue\n\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS order_items;\n\nCREATE TABLE products (\n  product_id INTEGER PRIMARY KEY,\n  product_name TEXT NOT NULL,\n  category TEXT NOT NULL,\n  price_usd REAL NOT NULL\n);\n\nCREATE TABLE order_items (\n  order_id INTEGER NOT NULL,\n  product_id INTEGER NOT NULL,\n  quantity INTEGER NOT NULL,\n  order_date TEXT NOT NULL, -- ISO date: YYYY-MM-DD\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO products (product_id, product_name, category, price_usd) VALUES\n  (1, 'Basic Tee', 'apparel', 15.00),\n  (2, 'Hoodie', 'apparel', 45.00),\n  (3, 'Mug', 'home', 12.00),\n  (4, 'Notebook', 'home', 8.00),\n  (5, 'Wireless Mouse', 'electronics', 25.00),\n  (6, 'USB-C Cable', 'electronics', 10.00);\n\nINSERT INTO order_items (order_id, product_id, quantity, order_date) VALUES\n  (101, 1, 2, '2024-01-01'),\n  (101, 3, 1, '2024-01-01'),\n  (102, 2, 1, '2024-01-02'),\n  (102, 6, 2, '2024-01-02'),\n  (103, 5, 1, '2024-01-03'),\n  (103, 6, 3, '2024-01-03'),\n  (104, 4, 4, '2024-01-04'),\n  (105, 1, 1, '2024-01-05'),\n  (105, 2, 1, '2024-01-05'),\n  (106, 3, 2, '2024-01-06'),\n  (106, 5, 2, '2024-01-06');",
+    "query": "-- Revenue by category + share of total revenue\n\nWITH line_items AS (\n  SELECT\n    p.category,\n    (oi.quantity * p.price_usd) AS line_revenue\n  FROM order_items oi\n  JOIN products p ON p.product_id = oi.product_id\n),\ncategory_totals AS (\n  SELECT\n    category,\n    ROUND(SUM(line_revenue), 2) AS revenue_usd\n  FROM line_items\n  GROUP BY category\n),\ngrand_total AS (\n  SELECT SUM(revenue_usd) AS total_revenue\n  FROM category_totals\n)\nSELECT\n  ct.category,\n  ct.revenue_usd,\n  ROUND((ct.revenue_usd * 100.0) / gt.total_revenue, 2) AS pct_of_total\nFROM category_totals ct\nCROSS JOIN grand_total gt\nORDER BY ct.revenue_usd DESC, ct.category;",
+    "expected": [
+      {
+        "columns": [
+          "category",
+          "revenue_usd",
+          "pct_of_total"
+        ],
+        "rows": [
+          [
+            "apparel",
+            135.0,
+            41.16
+          ],
+          [
+            "electronics",
+            125.0,
+            38.11
+          ],
+          [
+            "home",
+            68.0,
+            20.73
+          ]
+        ]
+      }
+    ]
+  },
+  "008_daily_revenue_date_spine": {
+    "question": "Show every day in the date range, even if revenue is zero. Then compute a 7 day rolling sum and rolling average.",
+    "tables": "-- Challenge 008: Daily revenue with missing dates (date spine)\n-- Goal: show every date in range, fill missing days with 0 revenue\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  order_date  TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd  REAL NOT NULL\n);\n\n-- Sample data with gaps in dates\nINSERT INTO orders (order_id, order_date, amount_usd) VALUES\n  (1,  '2024-01-01', 35.0),\n  (2,  '2024-01-01', 20.0),\n  (3,  '2024-01-02', 15.5),\n  (4,  '2024-01-04', 45.0),\n  (5,  '2024-01-04', 12.0),\n  (6,  '2024-01-06', 50.0),\n  (7,  '2024-01-07', 28.0),\n  (8,  '2024-01-10', 10.0),\n  (9,  '2024-01-10', 8.0),\n  (10, '2024-01-12', 22.0);",
+    "query": "-- Output:\n-- order_date | revenue_usd | rolling_7d_revenue | rolling_7d_avg\n\nWITH daily AS (\n  SELECT\n    order_date,\n    ROUND(SUM(amount_usd), 2) AS revenue_usd\n  FROM orders\n  GROUP BY order_date\n),\nbounds AS (\n  SELECT\n    MIN(order_date) AS start_date,\n    MAX(order_date) AS end_date\n  FROM orders\n),\ndate_spine AS (\n  SELECT start_date AS d\n  FROM bounds\n  UNION ALL\n  SELECT date(d, '+1 day')\n  FROM date_spine, bounds\n  WHERE d < end_date\n),\nfilled AS (\n  SELECT\n    d AS order_date,\n    COALESCE(daily.revenue_usd, 0.0) AS revenue_usd\n  FROM date_spine\n  LEFT JOIN daily\n    ON daily.order_date = date_spine.d\n)\nSELECT\n  order_date,\n  revenue_usd,\n  ROUND(\n    SUM(revenue_usd) OVER (\n      ORDER BY order_date\n      ROWS BETWEEN 6 PRECEDING AND CURRENT ROW\n    ),\n    2\n  ) AS rolling_7d_revenue,\n  ROUND(\n    AVG(revenue_usd) OVER (\n      ORDER BY order_date\n      ROWS BETWEEN 6 PRECEDING AND CURRENT ROW\n    ),\n    2\n  ) AS rolling_7d_avg\nFROM filled\nORDER BY order_date;",
+    "expected": [
+      {
+        "columns": [
+          "order_date",
+          "revenue_usd",
+          "rolling_7d_revenue",
+          "rolling_7d_avg"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            55.0,
+            55.0,
+            55.0
+          ],
+          [
+            "2024-01-02",
+            15.5,
+            70.5,
+            35.25
+          ],
+          [
+            "2024-01-03",
+            0.0,
+            70.5,
+            23.5
+          ],
+          [
+            "2024-01-04",
+            57.0,
+            127.5,
+            31.88
+          ],
+          [
+            "2024-01-05",
+            0.0,
+            127.5,
+            25.5
+          ],
+          [
+            "2024-01-06",
+            50.0,
+            177.5,
+            29.58
+          ],
+          [
+            "2024-01-07",
+            28.0,
+            205.5,
+            29.36
+          ],
+          [
+            "2024-01-08",
+            0.0,
+            150.5,
+            21.5
+          ],
+          [
+            "2024-01-09",
+            0.0,
+            135.0,
+            19.29
+          ],
+          [
+            "2024-01-10",
+            18.0,
+            153.0,
+            21.86
+          ],
+          [
+            "2024-01-11",
+            0.0,
+            96.0,
+            13.71
+          ],
+          [
+            "2024-01-12",
+            22.0,
+            118.0,
+            16.86
+          ]
+        ]
+      }
+    ]
+  },
+  "009_top_products_per_category": {
+    "question": "Rank products by revenue within each category. Return the top three distinct revenue totals and all products tied at those amounts.\n\nCalculate revenue by multiplying units sold by the unit price. Return the category, product name, revenue in dollars and revenue rank.",
+    "tables": "-- Challenge 009: Top products per category (window function)\n-- Goal: rank products by revenue within each category and return the top 3 per category\n\nDROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id   INTEGER PRIMARY KEY,\n  category     TEXT NOT NULL,\n  product_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id   INTEGER PRIMARY KEY,\n  order_date TEXT NOT NULL   -- ISO date: YYYY-MM-DD\n);\n\nCREATE TABLE order_items (\n  order_item_id INTEGER PRIMARY KEY,\n  order_id      INTEGER NOT NULL,\n  product_id    INTEGER NOT NULL,\n  quantity      INTEGER NOT NULL,\n  unit_price    REAL NOT NULL,\n  FOREIGN KEY(order_id) REFERENCES orders(order_id),\n  FOREIGN KEY(product_id) REFERENCES products(product_id)\n);\n\n-- Products\nINSERT INTO products (product_id, category, product_name) VALUES\n  (1, 'apparel',     'tshirt'),\n  (2, 'apparel',     'jeans'),\n  (3, 'apparel',     'sneakers'),\n  (4, 'apparel',     'hoodie'),\n  (5, 'electronics', 'headphones'),\n  (6, 'electronics', 'laptop'),\n  (7, 'electronics', 'mouse'),\n  (8, 'electronics', 'keyboard'),\n  (9, 'home',        'lamp'),\n  (10,'home',        'chair'),\n  (11,'home',        'blender'),\n  (12,'home',        'vacuum');\n\n-- Orders\nINSERT INTO orders (order_id, order_date) VALUES\n  (101, '2024-02-01'),\n  (102, '2024-02-02'),\n  (103, '2024-02-03'),\n  (104, '2024-02-04'),\n  (105, '2024-02-05'),\n  (106, '2024-02-06');\n\n-- Order items (quantity * unit_price = revenue)\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (1,  101, 1, 2, 18.00),    -- tshirt\n  (2,  101, 6, 1, 950.00),   -- laptop\n  (3,  101, 10,1, 120.00),   -- chair\n\n  (4,  102, 2, 1, 55.00),    -- jeans\n  (5,  102, 5, 2, 80.00),    -- headphones\n  (6,  102, 9, 1, 35.00),    -- lamp\n\n  (7,  103, 3, 1, 110.00),   -- sneakers\n  (8,  103, 7, 3, 25.00),    -- mouse\n  (9,  103, 11,1, 70.00),    -- blender\n\n  (10, 104, 4, 2, 45.00),    -- hoodie\n  (11, 104, 8, 1, 90.00),    -- keyboard\n  (12, 104, 12,1, 180.00),   -- vacuum\n\n  (13, 105, 5, 1, 80.00),    -- headphones\n  (14, 105, 7, 2, 25.00),    -- mouse\n  (15, 105, 10,1, 120.00),   -- chair\n\n  (16, 106, 6, 1, 950.00),   -- laptop\n  (17, 106, 2, 2, 55.00),    -- jeans\n  (18, 106, 12,1, 180.00);   -- vacuum",
+    "query": "-- Challenge 009: Top products per category\n-- Goal: top 3 products by revenue within each category\n\nWITH product_revenue AS (\n  SELECT\n    p.category,\n    p.product_name,\n    ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue_usd\n  FROM order_items oi\n  JOIN products p\n    ON p.product_id = oi.product_id\n  GROUP BY p.category, p.product_name\n),\nranked AS (\n  SELECT\n    category,\n    product_name,\n    revenue_usd,\n    DENSE_RANK() OVER (\n      PARTITION BY category\n      ORDER BY revenue_usd DESC\n    ) AS revenue_rank\n  FROM product_revenue\n)\nSELECT\n  category,\n  product_name,\n  revenue_usd,\n  revenue_rank\nFROM ranked\nWHERE revenue_rank <= 3\nORDER BY category, revenue_rank, product_name;",
+    "expected": [
+      {
+        "columns": [
+          "category",
+          "product_name",
+          "revenue_usd",
+          "revenue_rank"
+        ],
+        "rows": [
+          [
+            "apparel",
+            "jeans",
+            165.0,
+            1
+          ],
+          [
+            "apparel",
+            "sneakers",
+            110.0,
+            2
+          ],
+          [
+            "apparel",
+            "hoodie",
+            90.0,
+            3
+          ],
+          [
+            "electronics",
+            "laptop",
+            1900.0,
+            1
+          ],
+          [
+            "electronics",
+            "headphones",
+            240.0,
+            2
+          ],
+          [
+            "electronics",
+            "mouse",
+            125.0,
+            3
+          ],
+          [
+            "home",
+            "vacuum",
+            360.0,
+            1
+          ],
+          [
+            "home",
+            "chair",
+            240.0,
+            2
+          ],
+          [
+            "home",
+            "blender",
+            70.0,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "010_customer_ltv": {
+    "question": "Compute lifetime value (total revenue) per customer and rank customers by LTV.",
+    "tables": "-- Challenge 010: Customer LTV (lifetime value)\n-- Goal: total revenue per customer + rank customers by LTV\n\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date TEXT NOT NULL, -- ISO date: YYYY-MM-DD\n  amount_usd REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli');\n\n-- Sample purchases (multiple orders per customer)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-03', 35.00),\n  (2, 101, '2024-01-18', 60.00),\n  (3, 101, '2024-02-11', 20.00),\n\n  (4, 102, '2024-01-05', 120.00),\n  (5, 102, '2024-03-01', 80.00),\n\n  (6, 103, '2024-02-02', 15.00),\n  (7, 103, '2024-02-20', 25.00),\n  (8, 103, '2024-03-15', 40.00),\n  (9, 103, '2024-04-01', 10.00),\n\n  (10, 104, '2024-01-09', 200.00),\n\n  (11, 105, '2024-01-12', 55.00),\n  (12, 105, '2024-01-29', 45.00),\n  (13, 105, '2024-02-10', 90.00);",
+    "query": "-- Return each customer's lifetime value and rank (highest first)\n\nWITH customer_ltv AS (\n  SELECT\n    c.customer_id,\n    c.customer_name,\n    ROUND(SUM(o.amount_usd), 2) AS ltv_usd,\n    COUNT(*) AS orders_count\n  FROM customers c\n  JOIN orders o\n    ON o.customer_id = c.customer_id\n  GROUP BY c.customer_id, c.customer_name\n)\nSELECT\n  customer_id,\n  customer_name,\n  ltv_usd,\n  orders_count,\n  DENSE_RANK() OVER (ORDER BY ltv_usd DESC) AS ltv_rank\nFROM customer_ltv\nORDER BY ltv_rank, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "ltv_usd",
+          "orders_count",
+          "ltv_rank"
+        ],
+        "rows": [
+          [
+            102,
+            "Ben",
+            200.0,
+            2,
+            1
+          ],
+          [
+            104,
+            "Dan",
+            200.0,
+            1,
+            1
+          ],
+          [
+            105,
+            "Eli",
+            190.0,
+            3,
+            2
+          ],
+          [
+            101,
+            "Ava",
+            115.0,
+            3,
+            3
+          ],
+          [
+            103,
+            "Cara",
+            90.0,
+            4,
+            4
+          ]
+        ]
+      }
+    ]
+  },
+  "011_pareto_customers": {
+    "question": "Compute revenue per customer, each customer’s % of total revenue, and the cumulative % so you can see who makes up the top ~80%.",
+    "tables": "-- Challenge 011: Pareto customers (80/20 revenue)\n-- Goal: find which customers make up ~80% of total revenue\n\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id   INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date  TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd  REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay'),\n  (107, 'Gus'),\n  (108, 'Hana'),\n  (109, 'Ian'),\n  (110, 'Jules');\n\n-- Make revenue concentrated (Pareto-ish)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1,  102, '2024-02-01', 120.00),\n  (2,  102, '2024-02-05',  80.00),\n  (3,  102, '2024-02-10',  60.00),\n\n  (4,  104, '2024-02-02', 200.00),\n  (5,  104, '2024-02-11',  60.00),\n\n  (6,  105, '2024-02-03',  90.00),\n  (7,  105, '2024-02-09',  70.00),\n  (8,  105, '2024-02-12',  30.00),\n\n  (9,  101, '2024-02-04',  40.00),\n  (10, 101, '2024-02-08',  35.00),\n  (11, 101, '2024-02-13',  25.00),\n\n  (12, 103, '2024-02-06',  45.00),\n  (13, 103, '2024-02-14',  30.00),\n\n  (14, 106, '2024-02-07',  25.00),\n  (15, 107, '2024-02-07',  20.00),\n  (16, 108, '2024-02-15',  18.00),\n  (17, 109, '2024-02-16',  15.00),\n  (18, 110, '2024-02-16',  12.00);",
+    "query": "-- Return each customer's revenue, % of total, and cumulative % (Pareto view)\n\nWITH customer_revenue AS (\n  SELECT\n    c.customer_id,\n    c.customer_name,\n    ROUND(SUM(o.amount_usd), 2) AS revenue_usd\n  FROM customers c\n  JOIN orders o\n    ON o.customer_id = c.customer_id\n  GROUP BY c.customer_id, c.customer_name\n),\ntotals AS (\n  SELECT SUM(revenue_usd) AS total_revenue\n  FROM customer_revenue\n),\nranked AS (\n  SELECT\n    cr.customer_id,\n    cr.customer_name,\n    cr.revenue_usd,\n    ROUND(cr.revenue_usd * 1.0 / t.total_revenue, 4) AS pct_of_total,\n    ROUND(\n      SUM(cr.revenue_usd) OVER (\n        ORDER BY cr.revenue_usd DESC, cr.customer_id\n        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n      ) * 1.0 / t.total_revenue,\n      4\n    ) AS cum_pct_total\n  FROM customer_revenue cr\n  CROSS JOIN totals t\n)\nSELECT\n  customer_id,\n  customer_name,\n  revenue_usd,\n  pct_of_total,\n  cum_pct_total,\n  CASE WHEN cum_pct_total <= 0.80 THEN 1 ELSE 0 END AS in_top_80\nFROM ranked\nORDER BY revenue_usd DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "revenue_usd",
+          "pct_of_total",
+          "cum_pct_total",
+          "in_top_80"
+        ],
+        "rows": [
+          [
+            102,
+            "Ben",
+            260.0,
+            0.2667,
+            0.2667,
+            1
+          ],
+          [
+            104,
+            "Dan",
+            260.0,
+            0.2667,
+            0.5333,
+            1
+          ],
+          [
+            105,
+            "Eli",
+            190.0,
+            0.1949,
+            0.7282,
+            1
+          ],
+          [
+            101,
+            "Ava",
+            100.0,
+            0.1026,
+            0.8308,
+            0
+          ],
+          [
+            103,
+            "Cara",
+            75.0,
+            0.0769,
+            0.9077,
+            0
+          ],
+          [
+            106,
+            "Fay",
+            25.0,
+            0.0256,
+            0.9333,
+            0
+          ],
+          [
+            107,
+            "Gus",
+            20.0,
+            0.0205,
+            0.9538,
+            0
+          ],
+          [
+            108,
+            "Hana",
+            18.0,
+            0.0185,
+            0.9723,
+            0
+          ],
+          [
+            109,
+            "Ian",
+            15.0,
+            0.0154,
+            0.9877,
+            0
+          ],
+          [
+            110,
+            "Jules",
+            12.0,
+            0.0123,
+            1.0,
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "012_product_return_rate": {
+    "question": "Compute return rate per product as returned lines divided by purchased lines.",
+    "tables": "-- Challenge 012: Product return rate\n-- Goal: compute return rate per product (returns / orders)\n\nDROP TABLE IF EXISTS returns;\nDROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id   INTEGER PRIMARY KEY,\n  product_name TEXT NOT NULL,\n  category     TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  order_date  TEXT NOT NULL  -- ISO date\n);\n\nCREATE TABLE order_items (\n  order_item_id INTEGER PRIMARY KEY,\n  order_id      INTEGER NOT NULL,\n  product_id    INTEGER NOT NULL,\n  quantity      INTEGER NOT NULL,\n  unit_price    REAL NOT NULL,\n  FOREIGN KEY(order_id) REFERENCES orders(order_id),\n  FOREIGN KEY(product_id) REFERENCES products(product_id)\n);\n\n-- One return record per returned order_item_id\nCREATE TABLE returns (\n  return_id     INTEGER PRIMARY KEY,\n  order_item_id INTEGER NOT NULL,\n  return_date   TEXT NOT NULL,  -- ISO date\n  reason        TEXT NOT NULL,\n  FOREIGN KEY(order_item_id) REFERENCES order_items(order_item_id)\n);\n\nINSERT INTO products (product_id, product_name, category) VALUES\n  (1, 'tshirt',     'apparel'),\n  (2, 'jeans',      'apparel'),\n  (3, 'headphones', 'electronics'),\n  (4, 'mouse',      'electronics'),\n  (5, 'chair',      'home'),\n  (6, 'vacuum',     'home');\n\nINSERT INTO orders (order_id, order_date) VALUES\n  (101, '2024-03-01'),\n  (102, '2024-03-02'),\n  (103, '2024-03-03'),\n  (104, '2024-03-04'),\n  (105, '2024-03-05'),\n  (106, '2024-03-06'),\n  (107, '2024-03-07'),\n  (108, '2024-03-08');\n\n-- order_items (treat each row as a purchased line; return rate based on line-count, not quantity)\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (1,  101, 1, 2, 18.00),   -- tshirt\n  (2,  101, 3, 1, 80.00),   -- headphones\n  (3,  102, 2, 1, 55.00),   -- jeans\n  (4,  102, 4, 1, 25.00),   -- mouse\n  (5,  103, 5, 1, 120.00),  -- chair\n  (6,  103, 1, 1, 18.00),   -- tshirt\n  (7,  104, 6, 1, 180.00),  -- vacuum\n  (8,  104, 3, 1, 80.00),   -- headphones\n  (9,  105, 4, 2, 25.00),   -- mouse (qty 2, still 1 line)\n  (10, 105, 2, 1, 55.00),   -- jeans\n  (11, 106, 1, 1, 18.00),   -- tshirt\n  (12, 106, 5, 1, 120.00),  -- chair\n  (13, 107, 3, 1, 80.00),   -- headphones\n  (14, 107, 6, 1, 180.00),  -- vacuum\n  (15, 108, 2, 1, 55.00),   -- jeans\n  (16, 108, 4, 1, 25.00);   -- mouse\n\n-- Returns (some products have higher return rate)\nINSERT INTO returns (return_id, order_item_id, return_date, reason) VALUES\n  (1,  2,  '2024-03-10', 'defective'),    -- headphones\n  (2,  8,  '2024-03-12', 'defective'),    -- headphones\n  (3,  13, '2024-03-13', 'defective'),    -- headphones\n\n  (4,  3,  '2024-03-11', 'size'),         -- jeans\n  (5,  10, '2024-03-14', 'size'),         -- jeans\n\n  (6,  9,  '2024-03-15', 'not as described'), -- mouse\n  (7,  5,  '2024-03-16', 'damaged');          -- chair",
+    "query": "-- Challenge 012 solution: return rate per product (based on purchased lines)\n\nWITH purchased_lines AS (\n  SELECT\n    p.product_id,\n    p.product_name,\n    p.category,\n    COUNT(*) AS purchased_lines\n  FROM order_items oi\n  JOIN products p\n    ON p.product_id = oi.product_id\n  GROUP BY p.product_id, p.product_name, p.category\n),\nreturned_lines AS (\n  SELECT\n    p.product_id,\n    COUNT(*) AS returned_lines\n  FROM returns r\n  JOIN order_items oi\n    ON oi.order_item_id = r.order_item_id\n  JOIN products p\n    ON p.product_id = oi.product_id\n  GROUP BY p.product_id\n)\nSELECT\n  pl.product_id,\n  pl.product_name,\n  pl.category,\n  pl.purchased_lines,\n  COALESCE(rl.returned_lines, 0) AS returned_lines,\n  ROUND(\n    COALESCE(rl.returned_lines, 0) * 1.0 / NULLIF(pl.purchased_lines, 0),\n    4\n  ) AS return_rate\nFROM purchased_lines pl\nLEFT JOIN returned_lines rl\n  ON rl.product_id = pl.product_id\nORDER BY return_rate DESC, pl.product_id;",
+    "expected": [
+      {
+        "columns": [
+          "product_id",
+          "product_name",
+          "category",
+          "purchased_lines",
+          "returned_lines",
+          "return_rate"
+        ],
+        "rows": [
+          [
+            3,
+            "headphones",
+            "electronics",
+            3,
+            3,
+            1.0
+          ],
+          [
+            2,
+            "jeans",
+            "apparel",
+            3,
+            2,
+            0.6667
+          ],
+          [
+            5,
+            "chair",
+            "home",
+            2,
+            1,
+            0.5
+          ],
+          [
+            4,
+            "mouse",
+            "electronics",
+            3,
+            1,
+            0.3333
+          ],
+          [
+            1,
+            "tshirt",
+            "apparel",
+            3,
+            0,
+            0.0
+          ],
+          [
+            6,
+            "vacuum",
+            "home",
+            2,
+            0,
+            0.0
+          ]
+        ]
+      }
+    ]
+  },
+  "013_monthly_revenue_growth": {
+    "question": "Compute monthly revenue and month-over-month (MoM) growth percent.",
+    "tables": "-- Challenge 013: Monthly revenue growth (MoM %)\n-- Goal: monthly revenue + month-over-month percent change\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  order_date  TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd  REAL NOT NULL\n);\n\n-- Sample data across multiple months\nINSERT INTO orders (order_id, order_date, amount_usd) VALUES\n  (1,  '2024-01-03',  50.00),\n  (2,  '2024-01-12',  25.00),\n  (3,  '2024-01-28',  80.00),\n\n  (4,  '2024-02-02',  40.00),\n  (5,  '2024-02-10',  60.00),\n  (6,  '2024-02-22',  30.00),\n\n  (7,  '2024-03-01',  90.00),\n  (8,  '2024-03-08',  40.00),\n  (9,  '2024-03-19',  20.00),\n  (10, '2024-03-28',  10.00),\n\n  (11, '2024-04-04', 120.00),\n  (12, '2024-04-16',  30.00),\n\n  (13, '2024-05-05',  70.00),\n  (14, '2024-05-18',  20.00),\n  (15, '2024-05-29',  40.00);",
+    "query": "-- Monthly revenue + month-over-month growth %\nWITH monthly AS (\n  SELECT\n    strftime('%Y-%m', order_date) AS ym,\n    ROUND(SUM(amount_usd), 2)     AS revenue_usd\n  FROM orders\n  GROUP BY 1\n),\nwith_prev AS (\n  SELECT\n    ym,\n    revenue_usd,\n    LAG(revenue_usd) OVER (ORDER BY ym) AS prev_revenue_usd\n  FROM monthly\n)\nSELECT\n  ym,\n  revenue_usd,\n  prev_revenue_usd,\n  CASE\n    WHEN prev_revenue_usd IS NULL OR prev_revenue_usd = 0 THEN NULL\n    ELSE ROUND((revenue_usd - prev_revenue_usd) / prev_revenue_usd, 4)\n  END AS mom_growth_pct\nFROM with_prev\nORDER BY ym;",
+    "expected": [
+      {
+        "columns": [
+          "ym",
+          "revenue_usd",
+          "prev_revenue_usd",
+          "mom_growth_pct"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            155.0,
+            null,
+            null
+          ],
+          [
+            "2024-02",
+            130.0,
+            155.0,
+            -0.1613
+          ],
+          [
+            "2024-03",
+            160.0,
+            130.0,
+            0.2308
+          ],
+          [
+            "2024-04",
+            150.0,
+            160.0,
+            -0.0625
+          ],
+          [
+            "2024-05",
+            130.0,
+            150.0,
+            -0.1333
+          ]
+        ]
+      }
+    ]
+  },
+  "014_category_monthly_growth": {
+    "question": "Compute monthly revenue per category and month-over-month (MoM) growth per category.",
+    "tables": "-- Challenge 014: Category monthly growth (monthly revenue per category + MoM %)\n-- Goal: monthly revenue per category + month-over-month growth per category\n\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  order_date  TEXT NOT NULL   -- ISO date: YYYY-MM-DD\n);\n\nCREATE TABLE products (\n  product_id   INTEGER PRIMARY KEY,\n  category     TEXT NOT NULL,\n  product_name TEXT NOT NULL\n);\n\nCREATE TABLE order_items (\n  order_item_id INTEGER PRIMARY KEY,\n  order_id      INTEGER NOT NULL,\n  product_id    INTEGER NOT NULL,\n  quantity      INTEGER NOT NULL,\n  unit_price    REAL NOT NULL,\n  FOREIGN KEY(order_id) REFERENCES orders(order_id),\n  FOREIGN KEY(product_id) REFERENCES products(product_id)\n);\n\n-- Products (3 categories)\nINSERT INTO products (product_id, category, product_name) VALUES\n  (1,  'apparel',      'tshirt'),\n  (2,  'apparel',      'jeans'),\n  (3,  'apparel',      'sneakers'),\n  (4,  'electronics',  'mouse'),\n  (5,  'electronics',  'headphones'),\n  (6,  'electronics',  'laptop'),\n  (7,  'home',         'lamp'),\n  (8,  'home',         'chair'),\n  (9,  'home',         'vacuum');\n\n-- Orders across months (Jan -> May)\nINSERT INTO orders (order_id, order_date) VALUES\n  (101, '2024-01-10'),\n  (102, '2024-01-22'),\n\n  (201, '2024-02-05'),\n  (202, '2024-02-18'),\n\n  (301, '2024-03-03'),\n  (302, '2024-03-21'),\n\n  (401, '2024-04-07'),\n  (402, '2024-04-25'),\n\n  (501, '2024-05-11'),\n  (502, '2024-05-27');\n\n-- Order items (revenue = quantity * unit_price)\n-- Jan totals:\n-- apparel 120, electronics 180, home 100\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (1, 101, 1, 2, 20.00),   -- apparel 40\n  (2, 101, 4, 3, 30.00),   -- electronics 90\n  (3, 101, 8, 1, 60.00),   -- home 60\n  (4, 102, 2, 1, 80.00),   -- apparel 80\n  (5, 102, 5, 1, 90.00),   -- electronics 90\n  (6, 102, 7, 2, 20.00);   -- home 40\n\n-- Feb totals:\n-- apparel 150, electronics 120, home 80\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (7,  201, 3, 1, 100.00), -- apparel 100\n  (8,  201, 4, 2, 20.00),  -- electronics 40\n  (9,  201, 9, 1, 50.00),  -- home 50\n  (10, 202, 1, 1, 50.00),  -- apparel 50\n  (11, 202, 5, 2, 40.00),  -- electronics 80\n  (12, 202, 7, 3, 10.00);  -- home 30\n\n-- Mar totals:\n-- apparel 90, electronics 300, home 70\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (13, 301, 2, 1, 90.00),  -- apparel 90\n  (14, 301, 6, 1, 200.00), -- electronics 200\n  (15, 301, 8, 1, 70.00),  -- home 70\n  (16, 302, 5, 1, 100.00); -- electronics 100\n\n-- Apr totals:\n-- apparel 180, electronics 200, home 120\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (17, 401, 3, 2, 90.00),  -- apparel 180\n  (18, 401, 4, 4, 25.00),  -- electronics 100\n  (19, 401, 7, 1, 30.00),  -- home 30\n  (20, 402, 5, 1, 100.00), -- electronics 100\n  (21, 402, 9, 1, 90.00);  -- home 90\n\n-- May totals:\n-- apparel 120, electronics 260, home 80\nINSERT INTO order_items (order_item_id, order_id, product_id, quantity, unit_price) VALUES\n  (22, 501, 1, 3, 20.00),  -- apparel 60\n  (23, 501, 6, 1, 180.00), -- electronics 180\n  (24, 501, 8, 1, 80.00),  -- home 80\n  (25, 502, 2, 1, 60.00),  -- apparel 60\n  (26, 502, 5, 2, 40.00);  -- electronics 80",
+    "query": "-- Challenge 014: Category monthly growth\n-- Output: month, category, revenue_usd, prev_revenue_usd, mom_growth_pct\n\nWITH monthly AS (\n  SELECT\n    strftime('%Y-%m', o.order_date) AS ym,\n    p.category AS category,\n    ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue_usd\n  FROM orders o\n  JOIN order_items oi ON oi.order_id = o.order_id\n  JOIN products p ON p.product_id = oi.product_id\n  GROUP BY ym, category\n),\nranked AS (\n  SELECT\n    ym,\n    category,\n    revenue_usd,\n    LAG(revenue_usd) OVER (PARTITION BY category ORDER BY ym) AS prev_revenue_usd\n  FROM monthly\n)\nSELECT\n  ym,\n  category,\n  revenue_usd,\n  prev_revenue_usd,\n  CASE\n    WHEN prev_revenue_usd IS NULL OR prev_revenue_usd = 0 THEN NULL\n    ELSE ROUND((revenue_usd - prev_revenue_usd) / prev_revenue_usd, 4)\n  END AS mom_growth_pct\nFROM ranked\nORDER BY ym, category;",
+    "expected": [
+      {
+        "columns": [
+          "ym",
+          "category",
+          "revenue_usd",
+          "prev_revenue_usd",
+          "mom_growth_pct"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            "apparel",
+            120.0,
+            null,
+            null
+          ],
+          [
+            "2024-01",
+            "electronics",
+            180.0,
+            null,
+            null
+          ],
+          [
+            "2024-01",
+            "home",
+            100.0,
+            null,
+            null
+          ],
+          [
+            "2024-02",
+            "apparel",
+            150.0,
+            120.0,
+            0.25
+          ],
+          [
+            "2024-02",
+            "electronics",
+            120.0,
+            180.0,
+            -0.3333
+          ],
+          [
+            "2024-02",
+            "home",
+            80.0,
+            100.0,
+            -0.2
+          ],
+          [
+            "2024-03",
+            "apparel",
+            90.0,
+            150.0,
+            -0.4
+          ],
+          [
+            "2024-03",
+            "electronics",
+            300.0,
+            120.0,
+            1.5
+          ],
+          [
+            "2024-03",
+            "home",
+            70.0,
+            80.0,
+            -0.125
+          ],
+          [
+            "2024-04",
+            "apparel",
+            180.0,
+            90.0,
+            1.0
+          ],
+          [
+            "2024-04",
+            "electronics",
+            200.0,
+            300.0,
+            -0.3333
+          ],
+          [
+            "2024-04",
+            "home",
+            120.0,
+            70.0,
+            0.7143
+          ],
+          [
+            "2024-05",
+            "apparel",
+            120.0,
+            180.0,
+            -0.3333
+          ],
+          [
+            "2024-05",
+            "electronics",
+            260.0,
+            200.0,
+            0.3
+          ],
+          [
+            "2024-05",
+            "home",
+            80.0,
+            120.0,
+            -0.3333
+          ]
+        ]
+      }
+    ]
+  },
+  "015_sessionization": {
+    "question": "Convert an event stream into sessions per user. A new session starts if the gap from the prior event is > 30 minutes.",
+    "tables": "-- Challenge 015: Sessionization (30-min inactivity rule)\n-- Goal: build sessions from event stream per user\n\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE events (\n  event_id    INTEGER PRIMARY KEY,\n  user_id     INTEGER NOT NULL,\n  event_time  TEXT    NOT NULL,   -- ISO: YYYY-MM-DD HH:MM:SS\n  event_type  TEXT    NOT NULL,   -- page_view, add_to_cart, purchase, etc.\n  page        TEXT                -- optional label\n);\n\n-- Sample event stream (gaps > 30 min start a new session)\nINSERT INTO events (event_id, user_id, event_time, event_type, page) VALUES\n(1,  101, '2024-01-01 09:00:00', 'page_view',    '/home'),\n(2,  101, '2024-01-01 09:05:00', 'page_view',    '/product/1'),\n(3,  101, '2024-01-01 09:20:00', 'add_to_cart',  '/cart'),\n(4,  101, '2024-01-01 10:10:00', 'page_view',    '/home'),\n(5,  101, '2024-01-01 10:25:00', 'purchase',     '/checkout'),\n\n(6,  102, '2024-01-02 12:00:00', 'page_view',    '/home'),\n(7,  102, '2024-01-02 12:10:00', 'page_view',    '/category/electronics'),\n(8,  102, '2024-01-02 12:50:01', 'page_view',    '/product/9'),\n(9,  102, '2024-01-02 13:10:00', 'add_to_cart',  '/cart'),\n(10, 102, '2024-01-02 13:20:00', 'purchase',     '/checkout'),\n\n(11, 103, '2024-01-03 08:00:00', 'page_view',    '/home'),\n(12, 103, '2024-01-03 08:40:00', 'page_view',    '/product/2'),\n(13, 103, '2024-01-03 08:45:00', 'page_view',    '/product/3');",
+    "query": "-- Build sessions using 30-min inactivity cutoff\n-- Output: user_id, session_num, session_start, session_end, duration_min, event_count, pageviews\n\nWITH ordered AS (\n  SELECT\n    event_id,\n    user_id,\n    event_time,\n    event_type,\n    page,\n    LAG(event_time) OVER (PARTITION BY user_id ORDER BY event_time) AS prev_time\n  FROM events\n),\nflagged AS (\n  SELECT\n    *,\n    CASE\n      WHEN prev_time IS NULL THEN 1\n      WHEN ((julianday(event_time) - julianday(prev_time)) * 1440.0) > 30.0 THEN 1\n      ELSE 0\n    END AS is_new_session\n  FROM ordered\n),\nsessionized AS (\n  SELECT\n    *,\n    SUM(is_new_session) OVER (PARTITION BY user_id ORDER BY event_time) AS session_num\n  FROM flagged\n)\nSELECT\n  user_id,\n  session_num,\n  MIN(event_time) AS session_start,\n  MAX(event_time) AS session_end,\n  ROUND((julianday(MAX(event_time)) - julianday(MIN(event_time))) * 1440.0, 2) AS duration_min,\n  COUNT(*) AS event_count,\n  SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageviews\nFROM sessionized\nGROUP BY user_id, session_num\nORDER BY user_id, session_num;",
+    "expected": [
+      {
+        "columns": [
+          "user_id",
+          "session_num",
+          "session_start",
+          "session_end",
+          "duration_min",
+          "event_count",
+          "pageviews"
+        ],
+        "rows": [
+          [
+            101,
+            1,
+            "2024-01-01 09:00:00",
+            "2024-01-01 09:20:00",
+            20.0,
+            3,
+            2
+          ],
+          [
+            101,
+            2,
+            "2024-01-01 10:10:00",
+            "2024-01-01 10:25:00",
+            15.0,
+            2,
+            1
+          ],
+          [
+            102,
+            1,
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:10:00",
+            10.0,
+            2,
+            2
+          ],
+          [
+            102,
+            2,
+            "2024-01-02 12:50:01",
+            "2024-01-02 13:20:00",
+            29.98,
+            3,
+            1
+          ],
+          [
+            103,
+            1,
+            "2024-01-03 08:00:00",
+            "2024-01-03 08:00:00",
+            0.0,
+            1,
+            1
+          ],
+          [
+            103,
+            2,
+            "2024-01-03 08:40:00",
+            "2024-01-03 08:45:00",
+            5.0,
+            2,
+            2
+          ]
+        ]
+      }
+    ]
+  },
+  "016_monthly_median_order_value": {
+    "question": "Compute the median order value per month in SQLite (median is not built-in, so we use window functions).",
+    "tables": "-- Challenge 016: Monthly median order value\n-- Goal: compute median order value per month (SQLite)\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT    NOT NULL,  -- YYYY-MM-DD\n  amount_usd   REAL    NOT NULL\n);\n\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n(1,  101, '2024-01-02', 25.00),\n(2,  102, '2024-01-03', 40.00),\n(3,  103, '2024-01-05', 15.00),\n(4,  101, '2024-01-10', 80.00),\n(5,  104, '2024-01-11', 20.00),\n(6,  105, '2024-01-20', 55.00),\n\n(7,  101, '2024-02-01', 35.00),\n(8,  102, '2024-02-02', 120.00),\n(9,  103, '2024-02-10', 18.00),\n(10, 104, '2024-02-15', 60.00),\n(11, 105, '2024-02-18', 42.00),\n\n(12, 101, '2024-03-03', 99.00),\n(13, 102, '2024-03-04', 10.00),\n(14, 103, '2024-03-08', 12.00),\n(15, 104, '2024-03-11', 65.00);",
+    "query": "WITH base AS (\n  SELECT\n    strftime('%Y-%m', order_date) AS ym,\n    amount_usd\n  FROM orders\n),\nranked AS (\n  SELECT\n    ym,\n    amount_usd,\n    ROW_NUMBER() OVER (PARTITION BY ym ORDER BY amount_usd) AS rn,\n    COUNT(*) OVER (PARTITION BY ym) AS cnt\n  FROM base\n),\npicked AS (\n  SELECT\n    ym,\n    amount_usd\n  FROM ranked\n  WHERE rn IN ( (cnt + 1) / 2, (cnt + 2) / 2 )\n)\nSELECT\n  ym,\n  ROUND(AVG(amount_usd), 2) AS median_order_value\nFROM picked\nGROUP BY ym\nORDER BY ym;",
+    "expected": [
+      {
+        "columns": [
+          "ym",
+          "median_order_value"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            32.5
+          ],
+          [
+            "2024-02",
+            42.0
+          ],
+          [
+            "2024-03",
+            38.5
+          ]
+        ]
+      }
+    ]
+  },
+  "017_longest_purchase_streak": {
+    "question": "For each customer, find the longest streak of consecutive months with at least one purchase.",
+    "tables": "-- Challenge 017: Longest consecutive monthly purchase streak\n-- Goal: for each customer, find their longest streak of consecutive months with >= 1 order\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT    NOT NULL, -- YYYY-MM-DD\n  amount_usd   REAL    NOT NULL\n);\n\n-- Customer 101: Jan, Feb, Mar (3), then May (break)\n-- Customer 102: Jan, Mar (no streak > 1)\n-- Customer 103: Feb, Mar, Apr, May (4)\n-- Customer 104: Jan, Feb (2)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n(1, 101, '2024-01-05', 25.0),\n(2, 101, '2024-02-10', 40.0),\n(3, 101, '2024-03-01', 15.0),\n(4, 101, '2024-05-20', 60.0),\n\n(5, 102, '2024-01-12', 20.0),\n(6, 102, '2024-03-15', 35.0),\n\n(7, 103, '2024-02-14', 22.0),\n(8, 103, '2024-03-18', 18.0),\n(9, 103, '2024-04-22', 55.0),\n(10,103, '2024-05-02', 44.0),\n\n(11,104, '2024-01-11', 80.0),\n(12,104, '2024-02-25', 20.0);",
+    "query": "WITH months AS (\n  SELECT\n    customer_id,\n    strftime('%Y-%m', order_date) AS ym,\n    (CAST(strftime('%Y', order_date) AS INTEGER) * 12) + CAST(strftime('%m', order_date) AS INTEGER) AS ym_idx\n  FROM orders\n  GROUP BY customer_id, ym\n),\ngaps AS (\n  SELECT\n    customer_id,\n    ym,\n    ym_idx,\n    CASE\n      WHEN LAG(ym_idx) OVER (PARTITION BY customer_id ORDER BY ym_idx) IS NULL THEN 1\n      WHEN ym_idx - LAG(ym_idx) OVER (PARTITION BY customer_id ORDER BY ym_idx) = 1 THEN 0\n      ELSE 1\n    END AS is_new_group\n  FROM months\n),\ngrp AS (\n  SELECT\n    customer_id,\n    ym,\n    ym_idx,\n    SUM(is_new_group) OVER (PARTITION BY customer_id ORDER BY ym_idx) AS grp_id\n  FROM gaps\n),\nstreaks AS (\n  SELECT\n    customer_id,\n    grp_id,\n    MIN(ym) AS streak_start,\n    MAX(ym) AS streak_end,\n    COUNT(*) AS streak_len\n  FROM grp\n  GROUP BY customer_id, grp_id\n)\nSELECT\n  customer_id,\n  MAX(streak_len) AS longest_streak_months\nFROM streaks\nGROUP BY customer_id\nORDER BY longest_streak_months DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "longest_streak_months"
+        ],
+        "rows": [
+          [
+            103,
+            4
+          ],
+          [
+            101,
+            3
+          ],
+          [
+            104,
+            2
+          ],
+          [
+            102,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "018_time_to_repeat": {
+    "question": "For each customer who placed at least 2 orders, return the first order date, second order date, and days between them.",
+    "tables": "-- Challenge 018: Time to repeat purchase (1st -> 2nd order)\n-- Goal: For each customer with 2+ orders, return first_order_date, second_order_date, days_to_second\n\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE customers (\n  customer_id   INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd   REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay');\n\n-- Sample orders (some customers have only 1 order -> excluded)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1,  101, '2024-01-03', 25.00),\n  (2,  101, '2024-01-20', 40.00),\n  (3,  101, '2024-02-02', 15.00),\n\n  (4,  102, '2024-01-10', 60.00),\n  (5,  102, '2024-03-05', 35.00),\n\n  (6,  103, '2024-02-14', 22.00),  -- only 1 order (excluded)\n\n  (7,  104, '2024-01-01', 80.00),\n  (8,  104, '2024-01-02', 20.00),\n\n  (9,  105, '2024-01-15', 12.00),\n  (10, 105, '2024-01-15', 18.00),  -- same day, different order_id\n  (11, 105, '2024-02-01', 50.00),\n\n  (12, 106, '2024-04-01', 10.00);  -- only 1 order (excluded)",
+    "query": "-- Output columns:\n-- customer_id | customer_name | first_order_date | second_order_date | days_to_second\n\nWITH ranked AS (\n  SELECT\n    o.customer_id,\n    c.customer_name,\n    o.order_date,\n    o.order_id,\n    ROW_NUMBER() OVER (\n      PARTITION BY o.customer_id\n      ORDER BY o.order_date, o.order_id\n    ) AS rn\n  FROM orders o\n  JOIN customers c ON c.customer_id = o.customer_id\n),\nfirst_second AS (\n  SELECT\n    customer_id,\n    customer_name,\n    MAX(CASE WHEN rn = 1 THEN order_date END) AS first_order_date,\n    MAX(CASE WHEN rn = 2 THEN order_date END) AS second_order_date\n  FROM ranked\n  GROUP BY customer_id, customer_name\n)\nSELECT\n  customer_id,\n  customer_name,\n  first_order_date,\n  second_order_date,\n  CAST(ROUND(julianday(second_order_date) - julianday(first_order_date)) AS INTEGER) AS days_to_second\nFROM first_second\nWHERE second_order_date IS NOT NULL\nORDER BY days_to_second DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "first_order_date",
+          "second_order_date",
+          "days_to_second"
+        ],
+        "rows": [
+          [
+            102,
+            "Ben",
+            "2024-01-10",
+            "2024-03-05",
+            55
+          ],
+          [
+            101,
+            "Ava",
+            "2024-01-03",
+            "2024-01-20",
+            17
+          ],
+          [
+            104,
+            "Dan",
+            "2024-01-01",
+            "2024-01-02",
+            1
+          ],
+          [
+            105,
+            "Eli",
+            "2024-01-15",
+            "2024-01-15",
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "019_repeat_within_30d_cohort": {
+    "question": "Group customers by the month of their first purchase (the cohort), then compute what fraction of that cohort made a second purchase within 30 days.",
+    "tables": "-- Challenge 019: Repeat purchase within 30 days (cohort by first purchase month)\n-- Goal: For each cohort month (customer's first order month), compute % who ordered again within 30 days\n\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE customers (\n  customer_id   INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT NOT NULL,   -- ISO: YYYY-MM-DD\n  amount_usd   REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay'),\n  (107, 'Gus'),\n  (108, 'Hana');\n\n-- Mix of first orders across Jan/Feb/Mar, with some repeats within 30 days and some not\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  -- Jan cohort\n  (1,  101, '2024-01-03', 25.00),\n  (2,  101, '2024-01-20', 40.00),   -- within 30d (17 days)\n  (3,  102, '2024-01-10', 60.00),\n  (4,  102, '2024-03-05', 35.00),   -- NOT within 30d (55 days)\n  (5,  103, '2024-01-15', 20.00),   -- no repeat\n\n  -- Feb cohort\n  (6,  104, '2024-02-01', 80.00),\n  (7,  104, '2024-02-25', 20.00),   -- within 30d (24 days)\n  (8,  105, '2024-02-10', 12.00),\n  (9,  105, '2024-03-15', 18.00),   -- NOT within 30d (34 days)\n  (10, 106, '2024-02-14', 22.00),   -- no repeat\n\n  -- Mar cohort\n  (11, 107, '2024-03-05', 15.00),\n  (12, 107, '2024-03-20', 30.00),   -- within 30d (15 days)\n  (13, 108, '2024-03-25', 50.00);   -- no repeat",
+    "query": "-- Output:\n-- cohort_month | customers_in_cohort | repeat_within_30d | repeat_rate_30d\n\nWITH ranked AS (\n  SELECT\n    o.customer_id,\n    o.order_date,\n    o.order_id,\n    ROW_NUMBER() OVER (\n      PARTITION BY o.customer_id\n      ORDER BY o.order_date, o.order_id\n    ) AS rn\n  FROM orders o\n),\nfirst_second AS (\n  SELECT\n    customer_id,\n    MAX(CASE WHEN rn = 1 THEN order_date END) AS first_order_date,\n    MAX(CASE WHEN rn = 2 THEN order_date END) AS second_order_date\n  FROM ranked\n  GROUP BY customer_id\n),\nflags AS (\n  SELECT\n    customer_id,\n    strftime('%Y-%m', first_order_date) AS cohort_month,\n    CASE\n      WHEN second_order_date IS NOT NULL\n       AND (julianday(second_order_date) - julianday(first_order_date)) <= 30\n      THEN 1 ELSE 0\n    END AS repeated_30d\n  FROM first_second\n)\nSELECT\n  cohort_month,\n  COUNT(*) AS customers_in_cohort,\n  SUM(repeated_30d) AS repeat_within_30d,\n  ROUND(1.0 * SUM(repeated_30d) / COUNT(*), 4) AS repeat_rate_30d\nFROM flags\nGROUP BY cohort_month\nORDER BY cohort_month;",
+    "expected": [
+      {
+        "columns": [
+          "cohort_month",
+          "customers_in_cohort",
+          "repeat_within_30d",
+          "repeat_rate_30d"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            3,
+            1,
+            0.3333
+          ],
+          [
+            "2024-02",
+            3,
+            1,
+            0.3333
+          ],
+          [
+            "2024-03",
+            2,
+            1,
+            0.5
+          ]
+        ]
+      }
+    ]
+  },
+  "020_retention_matrix": {
+    "question": "Create a retention table showing active users for each signup cohort by months since signup.",
+    "tables": "-- Challenge 020: Retention matrix (cohort month x month number)\n-- Goal: active users by months since signup\n\nDROP TABLE IF EXISTS users;\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE users (\n  user_id     INTEGER PRIMARY KEY,\n  signup_date TEXT NOT NULL  -- ISO date: YYYY-MM-DD\n);\n\nCREATE TABLE events (\n  event_id   INTEGER PRIMARY KEY,\n  user_id    INTEGER NOT NULL,\n  event_date TEXT NOT NULL,  -- ISO date\n  event_type TEXT NOT NULL,\n  FOREIGN KEY (user_id) REFERENCES users(user_id)\n);\n\n-- Users sign up across 3 cohorts\nINSERT INTO users (user_id, signup_date) VALUES\n  (101, '2024-01-05'),\n  (102, '2024-01-20'),\n  (103, '2024-02-02'),\n  (104, '2024-02-18'),\n  (105, '2024-03-03'),\n  (106, '2024-03-22');\n\n-- Events in various months (simulate activity)\nINSERT INTO events (event_id, user_id, event_date, event_type) VALUES\n  (1, 101, '2024-01-06', 'login'),\n  (2, 101, '2024-02-10', 'login'),\n  (3, 101, '2024-03-01', 'login'),\n\n  (4, 102, '2024-01-21', 'login'),\n  (5, 102, '2024-02-05', 'login'),\n\n  (6, 103, '2024-02-03', 'login'),\n  (7, 103, '2024-03-15', 'login'),\n\n  (8, 104, '2024-02-19', 'login'),\n\n  (9, 105, '2024-03-04', 'login'),\n  (10,105, '2024-04-01', 'login'),\n\n  (11,106, '2024-03-25', 'login'),\n  (12,106, '2024-04-20', 'login'),\n  (13,106, '2024-05-05', 'login');",
+    "query": "-- Output:\n-- cohort_month | month_number | active_users\n\nWITH user_activity AS (\n  SELECT DISTINCT\n    u.user_id,\n    strftime('%Y-%m', u.signup_date) AS cohort_month,\n    -- month index for signup and event to compute month_number\n    (CAST(strftime('%Y', u.signup_date) AS INTEGER) * 12 + CAST(strftime('%m', u.signup_date) AS INTEGER)) AS signup_m,\n    (CAST(strftime('%Y', e.event_date) AS INTEGER) * 12 + CAST(strftime('%m', e.event_date) AS INTEGER)) AS event_m\n  FROM users u\n  JOIN events e\n    ON e.user_id = u.user_id\n),\nbucketed AS (\n  SELECT\n    cohort_month,\n    (event_m - signup_m) AS month_number,\n    user_id\n  FROM user_activity\n  WHERE (event_m - signup_m) >= 0\n)\nSELECT\n  cohort_month,\n  month_number,\n  COUNT(DISTINCT user_id) AS active_users\nFROM bucketed\nGROUP BY cohort_month, month_number\nORDER BY cohort_month, month_number;",
+    "expected": [
+      {
+        "columns": [
+          "cohort_month",
+          "month_number",
+          "active_users"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            0,
+            2
+          ],
+          [
+            "2024-01",
+            1,
+            2
+          ],
+          [
+            "2024-01",
+            2,
+            1
+          ],
+          [
+            "2024-02",
+            0,
+            2
+          ],
+          [
+            "2024-02",
+            1,
+            1
+          ],
+          [
+            "2024-03",
+            0,
+            2
+          ],
+          [
+            "2024-03",
+            1,
+            2
+          ],
+          [
+            "2024-03",
+            2,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "021_churned_customers": {
+    "question": "List customers who have ordered before, but haven’t ordered in the last 30 days relative to an as_of_date.\n\nIn solution.sql, the as_of_date is set to 2024-04-01.",
+    "tables": "-- Challenge 021: Churned customers (no orders in last 30 days)\n-- Goal: find customers with prior orders but inactive recently\n\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE customers (\n  customer_id   INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date  TEXT NOT NULL, -- ISO date YYYY-MM-DD\n  amount_usd  REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay');\n\n-- Mix of recent + stale customers (as_of_date will be 2024-04-01)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-03-20', 40.0),\n  (2, 101, '2024-02-10', 30.0),\n\n  (3, 102, '2024-01-05', 120.0),\n\n  (4, 103, '2024-03-01', 25.0),\n  (5, 103, '2024-03-28', 60.0),\n\n  (6, 104, '2023-12-15', 200.0),\n\n  (7, 105, '2024-02-29', 55.0),\n\n  (8, 106, '2024-03-31', 15.0);",
+    "query": "-- Output:\n-- customer_id | customer_name | last_order_date | days_since_last_order\n\nWITH params AS (\n  SELECT date('2024-04-01') AS as_of_date\n),\nlast_orders AS (\n  SELECT\n    c.customer_id,\n    c.customer_name,\n    MAX(date(o.order_date)) AS last_order_date\n  FROM customers c\n  JOIN orders o\n    ON o.customer_id = c.customer_id\n  GROUP BY c.customer_id, c.customer_name\n),\nscored AS (\n  SELECT\n    lo.customer_id,\n    lo.customer_name,\n    lo.last_order_date,\n    CAST(julianday((SELECT as_of_date FROM params)) - julianday(lo.last_order_date) AS INTEGER) AS days_since_last_order\n  FROM last_orders lo\n)\nSELECT\n  customer_id,\n  customer_name,\n  last_order_date,\n  days_since_last_order\nFROM scored\nWHERE days_since_last_order > 30\nORDER BY days_since_last_order DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "last_order_date",
+          "days_since_last_order"
+        ],
+        "rows": [
+          [
+            104,
+            "Dan",
+            "2023-12-15",
+            108
+          ],
+          [
+            102,
+            "Ben",
+            "2024-01-05",
+            87
+          ],
+          [
+            105,
+            "Eli",
+            "2024-02-29",
+            32
+          ]
+        ]
+      }
+    ]
+  },
+  "022_customer_reactivation": {
+    "question": "Find customers who placed an order after being inactive for 30+ days since their previous order.",
+    "tables": "-- Challenge 022: Customer reactivation (returned after being inactive)\n-- Goal: find customers who placed an order after >= 30 days since their previous order\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  customer_name TEXT NOT NULL,\n  order_date   TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd   REAL NOT NULL\n);\n\nINSERT INTO orders (order_id, customer_id, customer_name, order_date, amount_usd) VALUES\n  (1, 101, 'Ava',  '2024-01-01', 40.0),\n  (2, 101, 'Ava',  '2024-01-10', 25.0),\n  (3, 101, 'Ava',  '2024-03-01', 60.0),   -- reactivation (>= 30 days)\n\n  (4, 102, 'Ben',  '2024-01-05', 15.0),\n  (5, 102, 'Ben',  '2024-02-01', 20.0),   -- 27 days (not reactivation)\n  (6, 102, 'Ben',  '2024-03-10', 55.0),   -- reactivation (>= 30 days since 2024-02-01)\n\n  (7, 103, 'Cara', '2024-02-15', 30.0),\n  (8, 103, 'Cara', '2024-02-28', 10.0),   -- 13 days\n  (9, 103, 'Cara', '2024-03-20', 25.0),   -- 21 days (not)\n\n  (10, 104, 'Dan', '2024-01-01', 80.0),\n  (11, 104, 'Dan', '2024-04-05', 90.0);   -- reactivation (>= 30 days)",
+    "query": "-- Output:\n-- customer_id | customer_name | prev_order_date | reactivated_order_date | days_inactive\n\nWITH ordered AS (\n  SELECT\n    customer_id,\n    customer_name,\n    order_date,\n    LAG(order_date) OVER (PARTITION BY customer_id ORDER BY order_date) AS prev_order_date\n  FROM orders\n),\ngaps AS (\n  SELECT\n    customer_id,\n    customer_name,\n    prev_order_date,\n    order_date AS reactivated_order_date,\n    CAST(julianday(order_date) - julianday(prev_order_date) AS INTEGER) AS days_inactive\n  FROM ordered\n  WHERE prev_order_date IS NOT NULL\n)\nSELECT\n  customer_id,\n  customer_name,\n  prev_order_date,\n  reactivated_order_date,\n  days_inactive\nFROM gaps\nWHERE days_inactive >= 30\nORDER BY days_inactive DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "prev_order_date",
+          "reactivated_order_date",
+          "days_inactive"
+        ],
+        "rows": [
+          [
+            104,
+            "Dan",
+            "2024-01-01",
+            "2024-04-05",
+            95
+          ],
+          [
+            101,
+            "Ava",
+            "2024-01-10",
+            "2024-03-01",
+            51
+          ],
+          [
+            102,
+            "Ben",
+            "2024-02-01",
+            "2024-03-10",
+            38
+          ]
+        ]
+      }
+    ]
+  },
+  "023_weekly_active_users": {
+    "question": "Count the different users who had at least one event in each week. Weeks start on Monday and end on Sunday.\n\n- Count a user once per week, even if they opened the app several times.\n- An event on Monday starts a new week.\n- Return the Monday date as week_start and the number of active users as wau. List the weeks in date order.",
+    "tables": "-- Challenge 023: Weekly active users (WAU)\n-- Goal: count distinct active users per week (Monday-based week)\n\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE events (\n  event_id   INTEGER PRIMARY KEY,\n  user_id    INTEGER NOT NULL,\n  event_time TEXT    NOT NULL,  -- ISO datetime: YYYY-MM-DD HH:MM:SS\n  event_type TEXT    NOT NULL\n);\n\nINSERT INTO events (event_id, user_id, event_time, event_type) VALUES\n  (1, 101, '2024-01-01 09:10:00', 'open'),\n  (2, 101, '2024-01-03 12:05:00', 'click'),\n  (3, 102, '2024-01-04 18:20:00', 'open'),\n  (4, 103, '2024-01-06 08:00:00', 'open'),\n\n  (5, 101, '2024-01-08 10:00:00', 'open'),\n  (6, 104, '2024-01-09 16:30:00', 'open'),\n  (7, 102, '2024-01-12 07:50:00', 'click'),\n\n  (8, 105, '2024-01-15 09:00:00', 'open'),\n  (9, 101, '2024-01-16 11:45:00', 'click'),\n  (10,106, '2024-01-18 13:15:00', 'open'),\n\n  (11,102, '2024-01-22 08:05:00', 'open'),\n  (12,107, '2024-01-23 20:10:00', 'open'),\n  (13,103, '2024-01-28 14:00:00', 'click');",
+    "query": "-- Output:\n-- week_start (Monday)\n-- wau (distinct users with >=1 event that week)\n\nWITH base AS (\n  SELECT\n    user_id,\n    date(event_time) AS d\n  FROM events\n),\nweeks AS (\n  SELECT\n    user_id,\n    date(d, '-6 days', 'weekday 1') AS week_start\n  FROM base\n)\nSELECT\n  week_start,\n  COUNT(DISTINCT user_id) AS wau\nFROM weeks\nGROUP BY week_start\nORDER BY week_start;",
+    "expected": [
+      {
+        "columns": [
+          "week_start",
+          "wau"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            3
+          ],
+          [
+            "2024-01-08",
+            3
+          ],
+          [
+            "2024-01-15",
+            3
+          ],
+          [
+            "2024-01-22",
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "024_rfm_segmentation": {
+    "question": "Compute Recency / Frequency / Monetary per customer, then score each into quartiles (1–4) using window functions.",
+    "tables": "-- Challenge 024: RFM segmentation\n-- Goal: compute Recency / Frequency / Monetary per customer and score each metric into quartiles.\n\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date TEXT NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay');\n\n-- Sample orders (latest date in data becomes the reference \"today\")\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-05', 40.00),\n  (2, 101, '2024-02-10', 35.00),\n  (3, 101, '2024-03-18', 60.00),\n\n  (4, 102, '2024-01-12', 15.00),\n  (5, 102, '2024-03-01', 25.00),\n\n  (6, 103, '2024-02-05', 120.00),\n  (7, 103, '2024-02-20', 60.00),\n\n  (8, 104, '2024-01-25', 200.00),\n\n  (9, 105, '2024-03-15', 30.00),\n  (10, 105, '2024-03-20', 45.00),\n\n  (11, 106, '2024-01-02', 10.00);",
+    "query": "-- RFM per customer + quartile scoring\n-- Notes:\n-- - Recency is \"days since last order\" using the max(order_date) in the dataset as the reference date.\n-- - Scores are 1..4 using NTILE(4). Higher is better.\n--   * r_score: lower recency_days (more recent) should score higher, so we invert it.\n\nWITH last_date AS (\n  SELECT MAX(order_date) AS last_date\n  FROM orders\n),\nrfm_base AS (\n  SELECT\n    c.customer_id,\n    c.customer_name,\n    CAST(julianday(ld.last_date) - julianday(MAX(o.order_date)) AS INT) AS recency_days,\n    COUNT(o.order_id) AS frequency,\n    ROUND(SUM(o.amount_usd), 2) AS monetary_usd\n  FROM customers c\n  JOIN orders o\n    ON o.customer_id = c.customer_id\n  CROSS JOIN last_date ld\n  GROUP BY c.customer_id, c.customer_name\n),\nscored AS (\n  SELECT\n    *,\n    (5 - NTILE(4) OVER (ORDER BY recency_days)) AS r_score,\n    NTILE(4) OVER (ORDER BY frequency) AS f_score,\n    NTILE(4) OVER (ORDER BY monetary_usd) AS m_score\n  FROM rfm_base\n)\nSELECT\n  customer_id,\n  customer_name,\n  recency_days,\n  frequency,\n  monetary_usd,\n  r_score,\n  f_score,\n  m_score,\n  printf('%d%d%d', r_score, f_score, m_score) AS rfm_segment\nFROM scored\nORDER BY monetary_usd DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "recency_days",
+          "frequency",
+          "monetary_usd",
+          "r_score",
+          "f_score",
+          "m_score",
+          "rfm_segment"
+        ],
+        "rows": [
+          [
+            104,
+            "Dan",
+            55,
+            1,
+            200.0,
+            2,
+            1,
+            4,
+            "214"
+          ],
+          [
+            103,
+            "Cara",
+            29,
+            2,
+            180.0,
+            3,
+            3,
+            3,
+            "333"
+          ],
+          [
+            101,
+            "Ava",
+            2,
+            3,
+            135.0,
+            4,
+            4,
+            2,
+            "442"
+          ],
+          [
+            105,
+            "Eli",
+            0,
+            2,
+            75.0,
+            4,
+            2,
+            2,
+            "422"
+          ],
+          [
+            102,
+            "Ben",
+            19,
+            2,
+            40.0,
+            3,
+            2,
+            1,
+            "321"
+          ],
+          [
+            106,
+            "Fay",
+            78,
+            1,
+            10.0,
+            1,
+            1,
+            1,
+            "111"
+          ]
+        ]
+      }
+    ]
+  },
+  "025_signup_to_first_purchase": {
+    "question": "Compute the number of days between a user’s signup date and their first order date.\nAlso output overall average and median lag (median is the harder part).",
+    "tables": "-- Challenge 025: Signup to first purchase\n-- Goal: for each user, find days from signup to first purchase (or NULL if never purchased)\n\nDROP TABLE IF EXISTS users;\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE users (\n  user_id     INTEGER PRIMARY KEY,\n  user_name   TEXT NOT NULL,\n  signup_date TEXT NOT NULL  -- ISO: YYYY-MM-DD\n);\n\nCREATE TABLE orders (\n  order_id    INTEGER PRIMARY KEY,\n  user_id     INTEGER NOT NULL,\n  order_date  TEXT NOT NULL, -- ISO: YYYY-MM-DD\n  amount_usd  REAL NOT NULL,\n  FOREIGN KEY (user_id) REFERENCES users(user_id)\n);\n\n-- Users\nINSERT INTO users (user_id, user_name, signup_date) VALUES\n(101, 'Ava',  '2024-01-01'),\n(102, 'Ben',  '2024-01-03'),\n(103, 'Cara', '2024-01-05'),\n(104, 'Dan',  '2024-01-08'),\n(105, 'Eli',  '2024-01-10'),\n(106, 'Fay',  '2024-01-12'),\n(107, 'Gus',  '2024-01-15'),\n(108, 'Hana', '2024-01-20');\n\n-- Orders (some users never purchase)\nINSERT INTO orders (order_id, user_id, order_date, amount_usd) VALUES\n(1,  101, '2024-01-02', 35.00),\n(2,  101, '2024-01-18', 20.00),\n\n(3,  102, '2024-01-20', 50.00),\n\n(4,  103, '2024-01-06', 15.00),\n(5,  103, '2024-02-01', 25.00),\n\n(6,  104, '2024-01-25', 40.00),\n\n(7,  105, '2024-02-15', 60.00),\n\n(8,  106, '2024-01-13', 18.00),\n\n(9,  108, '2024-02-05', 22.00);",
+    "query": "-- Challenge 025: Signup to first purchase\n-- Output columns:\n-- user_id | user_name | signup_date | first_order_date | days_to_first_purchase\n\nWITH first_orders AS (\n  SELECT\n    u.user_id,\n    u.user_name,\n    u.signup_date,\n    MIN(o.order_date) AS first_order_date\n  FROM users u\n  LEFT JOIN orders o\n    ON o.user_id = u.user_id\n  GROUP BY u.user_id, u.user_name, u.signup_date\n),\nfinal AS (\n  SELECT\n    user_id,\n    user_name,\n    signup_date,\n    first_order_date,\n    CASE\n      WHEN first_order_date IS NULL THEN NULL\n      ELSE CAST(julianday(first_order_date) - julianday(signup_date) AS INT)\n    END AS days_to_first_purchase\n  FROM first_orders\n)\nSELECT\n  user_id,\n  user_name,\n  signup_date,\n  first_order_date,\n  days_to_first_purchase\nFROM final\nORDER BY user_id;\n\n-- Summary row (avg + median over purchasers only)\nWITH first_orders AS (\n  SELECT\n    u.user_id,\n    u.user_name,\n    u.signup_date,\n    MIN(o.order_date) AS first_order_date\n  FROM users u\n  LEFT JOIN orders o\n    ON o.user_id = u.user_id\n  GROUP BY u.user_id, u.user_name, u.signup_date\n),\nlags AS (\n  SELECT\n    user_id,\n    user_name,\n    signup_date,\n    first_order_date,\n    CASE\n      WHEN first_order_date IS NULL THEN NULL\n      ELSE CAST(julianday(first_order_date) - julianday(signup_date) AS INT)\n    END AS days_to_first_purchase\n  FROM first_orders\n),\npurchasers AS (\n  SELECT *\n  FROM lags\n  WHERE days_to_first_purchase IS NOT NULL\n),\nranked AS (\n  SELECT\n    days_to_first_purchase,\n    ROW_NUMBER() OVER (ORDER BY days_to_first_purchase) AS rn,\n    COUNT(*) OVER () AS n\n  FROM purchasers\n),\nmedian_calc AS (\n  SELECT AVG(days_to_first_purchase * 1.0) AS median_days\n  FROM ranked\n  WHERE rn IN ((n + 1) / 2, (n + 2) / 2)\n),\navg_calc AS (\n  SELECT AVG(days_to_first_purchase * 1.0) AS avg_days\n  FROM purchasers\n)\nSELECT\n  'SUMMARY' AS user_id,\n  NULL AS user_name,\n  NULL AS signup_date,\n  NULL AS first_order_date,\n  printf(\n    'avg=%.2f, median=%.2f',\n    (SELECT avg_days FROM avg_calc),\n    (SELECT median_days FROM median_calc)\n  ) AS days_to_first_purchase;",
+    "expected": [
+      {
+        "columns": [
+          "user_id",
+          "user_name",
+          "signup_date",
+          "first_order_date",
+          "days_to_first_purchase"
+        ],
+        "rows": [
+          [
+            101,
+            "Ava",
+            "2024-01-01",
+            "2024-01-02",
+            1
+          ],
+          [
+            102,
+            "Ben",
+            "2024-01-03",
+            "2024-01-20",
+            17
+          ],
+          [
+            103,
+            "Cara",
+            "2024-01-05",
+            "2024-01-06",
+            1
+          ],
+          [
+            104,
+            "Dan",
+            "2024-01-08",
+            "2024-01-25",
+            17
+          ],
+          [
+            105,
+            "Eli",
+            "2024-01-10",
+            "2024-02-15",
+            36
+          ],
+          [
+            106,
+            "Fay",
+            "2024-01-12",
+            "2024-01-13",
+            1
+          ],
+          [
+            107,
+            "Gus",
+            "2024-01-15",
+            null,
+            null
+          ],
+          [
+            108,
+            "Hana",
+            "2024-01-20",
+            "2024-02-05",
+            16
+          ]
+        ]
+      },
+      {
+        "columns": [
+          "user_id",
+          "user_name",
+          "signup_date",
+          "first_order_date",
+          "days_to_first_purchase"
+        ],
+        "rows": [
+          [
+            "SUMMARY",
+            null,
+            null,
+            null,
+            "avg=12.71, median=16.00"
+          ]
+        ]
+      }
+    ]
+  },
+  "026_repeat_purchase_30d": {
+    "question": "For each customer’s first purchase month, calculate the share of customers who make a second purchase within 30 days of their first order.",
+    "tables": "-- Challenge 026: Repeat purchase within 30 days (cohort repeat rate)\n-- Goal: for each first_purchase_month cohort, compute % of customers\n-- who make a second purchase within 30 days of their first purchase.\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date TEXT NOT NULL,   -- ISO: YYYY-MM-DD\n  amount_usd REAL NOT NULL\n);\n\n-- Sample data: enough variety to show repeats + non-repeats\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-02', 35.00),\n  (2, 101, '2024-01-20', 15.00),  -- repeat within 30\n  (3, 102, '2024-01-03', 50.00),\n  (4, 102, '2024-02-10', 25.00),  -- repeat after 30+\n  (5, 103, '2024-01-05', 20.00),\n  (6, 104, '2024-01-08', 40.00),\n  (7, 104, '2024-01-25', 30.00),  -- repeat within 30\n  (8, 105, '2024-02-01', 60.00),\n  (9, 105, '2024-02-20', 10.00),  -- repeat within 30\n  (10, 106, '2024-02-05', 22.00),\n  (11, 107, '2024-02-14', 18.00),\n  (12, 107, '2024-03-10', 12.00), -- repeat after 30+\n  (13, 108, '2024-03-01', 55.00),\n  (14, 108, '2024-03-15', 15.00), -- repeat within 30\n  (15, 109, '2024-03-02', 25.00),\n  (16, 110, '2024-03-20', 30.00);",
+    "query": "WITH first_orders AS (\n  SELECT\n    customer_id,\n    MIN(order_date) AS first_order_date\n  FROM orders\n  GROUP BY customer_id\n),\nsecond_orders AS (\n  SELECT\n    o.customer_id,\n    MIN(o.order_date) AS second_order_date\n  FROM orders o\n  JOIN first_orders f\n    ON f.customer_id = o.customer_id\n   AND o.order_date > f.first_order_date\n  GROUP BY o.customer_id\n),\ncohort AS (\n  SELECT\n    f.customer_id,\n    strftime('%Y-%m', f.first_order_date) AS first_purchase_month,\n    f.first_order_date,\n    s.second_order_date,\n    CASE\n      WHEN s.second_order_date IS NOT NULL\n       AND (julianday(s.second_order_date) - julianday(f.first_order_date)) <= 30\n      THEN 1 ELSE 0\n    END AS repeated_within_30d\n  FROM first_orders f\n  LEFT JOIN second_orders s\n    ON s.customer_id = f.customer_id\n)\nSELECT\n  first_purchase_month,\n  COUNT(*) AS cohort_customers,\n  SUM(repeated_within_30d) AS repeat_customers_30d,\n  ROUND(1.0 * SUM(repeated_within_30d) / COUNT(*), 4) AS repeat_rate_30d\nFROM cohort\nGROUP BY first_purchase_month\nORDER BY first_purchase_month;",
+    "expected": [
+      {
+        "columns": [
+          "first_purchase_month",
+          "cohort_customers",
+          "repeat_customers_30d",
+          "repeat_rate_30d"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            4,
+            2,
+            0.5
+          ],
+          [
+            "2024-02",
+            3,
+            2,
+            0.6667
+          ],
+          [
+            "2024-03",
+            3,
+            1,
+            0.3333
+          ]
+        ]
+      }
+    ]
+  },
+  "027_weekly_retention": {
+    "question": "Show weekly active customers, how many were retained from the previous week, and the week-over-week retention rate.\n\nWeeks start on Monday. Compare each active week with the calendar week immediately before it. If no one ordered in the previous week, leave the previous count and retention rate null.",
+    "tables": "-- Challenge 027: Weekly retention (active customers by week + WoW retention rate)\n-- Goal:\n-- For each week, show:\n--   week_start, active_customers, prev_week_active, retained_from_prev, retention_rate\n-- Notes:\n-- - A customer is \"active\" in a week if they placed >= 1 order in that week.\n-- - retention_rate = retained_from_prev / prev_week_active (NULL when no prev week)\n\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id     INTEGER PRIMARY KEY,\n  customer_id  INTEGER NOT NULL,\n  order_date   TEXT    NOT NULL,   -- ISO date: YYYY-MM-DD\n  amount_usd   REAL    NOT NULL\n);\n\n-- Sample data across multiple weeks (with overlaps to create retention)\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-02', 25.00),\n  (2, 102, '2024-01-03', 40.00),\n  (3, 103, '2024-01-05', 15.00),\n\n  (4, 101, '2024-01-09', 30.00),\n  (5, 104, '2024-01-10', 22.00),\n\n  (6, 101, '2024-01-16', 18.00),\n  (7, 102, '2024-01-18', 55.00),\n  (8, 105, '2024-01-19', 12.00),\n\n  (9, 103, '2024-01-23', 60.00),\n  (10, 105, '2024-01-24', 45.00),\n  (11, 106, '2024-01-26', 10.00),\n\n  (12, 102, '2024-01-30', 35.00),\n  (13, 106, '2024-02-01', 20.00),\n  (14, 107, '2024-02-02', 15.00);",
+    "query": "-- Weekly retention: active customers per week + retained customers from previous week\n-- Output columns:\n--   week_start | active_customers | prev_week_active | retained_from_prev | retention_rate\n\nWITH weekly_active AS (\n  SELECT\n    date(order_date, '-6 days', 'weekday 1') AS week_start,  -- Monday week start\n    customer_id\n  FROM orders\n  GROUP BY week_start, customer_id\n),\nweekly_counts AS (\n  SELECT\n    week_start,\n    COUNT(*) AS active_customers\n  FROM weekly_active\n  GROUP BY week_start\n),\nretained AS (\n  SELECT\n    cur.week_start AS week_start,\n    COUNT(*) AS retained_from_prev\n  FROM weekly_active cur\n  JOIN weekly_active prev\n    ON prev.customer_id = cur.customer_id\n   AND prev.week_start = date(cur.week_start, '-7 days')\n  GROUP BY cur.week_start\n),\nfinal AS (\n  SELECT\n    wc.week_start,\n    wc.active_customers,\n    prior.active_customers AS prev_week_active,\n    COALESCE(r.retained_from_prev, 0) AS retained_from_prev\n  FROM weekly_counts wc\n  LEFT JOIN weekly_counts prior\n    ON prior.week_start = date(wc.week_start, '-7 days')\n  LEFT JOIN retained r\n    ON r.week_start = wc.week_start\n)\nSELECT\n  week_start,\n  active_customers,\n  prev_week_active,\n  retained_from_prev,\n  CASE\n    WHEN prev_week_active IS NULL OR prev_week_active = 0 THEN NULL\n    ELSE ROUND(1.0 * retained_from_prev / prev_week_active, 4)\n  END AS retention_rate\nFROM final\nORDER BY week_start;",
+    "expected": [
+      {
+        "columns": [
+          "week_start",
+          "active_customers",
+          "prev_week_active",
+          "retained_from_prev",
+          "retention_rate"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            3,
+            null,
+            0,
+            null
+          ],
+          [
+            "2024-01-08",
+            2,
+            3,
+            1,
+            0.3333
+          ],
+          [
+            "2024-01-15",
+            3,
+            2,
+            1,
+            0.5
+          ],
+          [
+            "2024-01-22",
+            3,
+            3,
+            1,
+            0.3333
+          ],
+          [
+            "2024-01-29",
+            3,
+            3,
+            1,
+            0.3333
+          ]
+        ]
+      }
+    ]
+  },
+  "028_rolling_7d_active_users": {
+    "question": "For each day and country, compute:\n- dau (active users that day)\n- wau_7d (active users in last 7 days including that day)\n- new_users_7d (users whose first-ever activity is within last 7 days)\n- new_user_share = new_users_7d / wau_7d\n- wau_change_pct = day-over-day % change in wau_7d",
+    "tables": "-- Challenge 028: Rolling 7-day active users (WAU) + DAU + new users + WoW/DoD change\n-- Goal: For each day and country:\n--   - dau: distinct active users that day\n--   - wau_7d: distinct active users in last 7 days (including day)\n--   - new_users_7d: users whose first-ever activity falls in last 7 days (including day)\n--   - new_user_share: new_users_7d / wau_7d\n--   - wau_change_pct: percent change vs prior day wau_7d\n\nDROP TABLE IF EXISTS events;\nDROP TABLE IF EXISTS users;\n\nCREATE TABLE users (\n  user_id   INTEGER PRIMARY KEY,\n  name      TEXT NOT NULL,\n  country   TEXT NOT NULL\n);\n\nCREATE TABLE events (\n  event_id    INTEGER PRIMARY KEY,\n  user_id     INTEGER NOT NULL,\n  event_ts    TEXT NOT NULL,   -- ISO datetime: YYYY-MM-DD HH:MM:SS\n  FOREIGN KEY (user_id) REFERENCES users(user_id)\n);\n\nINSERT INTO users (user_id, name, country) VALUES\n  (101, 'Ava', 'US'),\n  (102, 'Ben', 'US'),\n  (103, 'Cara','CA'),\n  (104, 'Dan', 'CA'),\n  (105, 'Eli', 'US'),\n  (106, 'Fay', 'UK'),\n  (107, 'Gus', 'UK');\n\n-- Events across days with gaps + repeats\nINSERT INTO events (event_id, user_id, event_ts) VALUES\n  (1,  101, '2024-01-01 09:10:00'),\n  (2,  102, '2024-01-01 10:30:00'),\n  (3,  101, '2024-01-02 08:05:00'),\n  (4,  103, '2024-01-03 12:00:00'),\n  (5,  104, '2024-01-04 18:20:00'),\n  (6,  101, '2024-01-05 07:55:00'),\n  (7,  105, '2024-01-08 13:10:00'),\n  (8,  102, '2024-01-09 09:40:00'),\n  (9,  103, '2024-01-10 16:15:00'),\n  (10, 106, '2024-01-11 11:11:00'),\n  (11, 107, '2024-01-12 20:45:00'),\n  (12, 101, '2024-01-14 09:00:00'),\n  (13, 104, '2024-01-14 10:00:00');",
+    "query": "-- Output columns:\n-- day | country | dau | wau_7d | new_users_7d | new_user_share | wau_change_pct\n\nWITH RECURSIVE\nbounds AS (\n  SELECT\n    MIN(date(event_ts)) AS start_day,\n    MAX(date(event_ts)) AS end_day\n  FROM events\n),\ndate_spine(day) AS (\n  SELECT start_day FROM bounds\n  UNION ALL\n  SELECT date(day, '+1 day')\n  FROM date_spine\n  JOIN bounds\n  WHERE day < end_day\n),\ncountries AS (\n  SELECT DISTINCT country FROM users\n),\nfirst_seen AS (\n  SELECT\n    user_id,\n    MIN(date(event_ts)) AS first_day\n  FROM events\n  GROUP BY user_id\n),\ndaily_country AS (\n  SELECT\n    d.day,\n    c.country,\n\n    -- DAU: active on that exact day\n    COUNT(DISTINCT CASE\n      WHEN date(e.event_ts) = d.day THEN e.user_id\n    END) AS dau,\n\n    -- WAU: active in last 7 days including day\n    COUNT(DISTINCT CASE\n      WHEN date(e.event_ts) BETWEEN date(d.day, '-6 day') AND d.day THEN e.user_id\n    END) AS wau_7d,\n\n    -- New users in last 7 days (by first-ever activity date)\n    COUNT(DISTINCT CASE\n      WHEN f.first_day BETWEEN date(d.day, '-6 day') AND d.day THEN f.user_id\n    END) AS new_users_7d\n\n  FROM date_spine d\n  CROSS JOIN countries c\n  LEFT JOIN users u\n    ON u.country = c.country\n  LEFT JOIN events e\n    ON e.user_id = u.user_id\n  LEFT JOIN first_seen f\n    ON f.user_id = u.user_id\n  GROUP BY d.day, c.country\n),\nfinal AS (\n  SELECT\n    day,\n    country,\n    dau,\n    wau_7d,\n    new_users_7d,\n    ROUND(1.0 * new_users_7d / NULLIF(wau_7d, 0), 4) AS new_user_share,\n    ROUND(\n      1.0 * (wau_7d - LAG(wau_7d) OVER (PARTITION BY country ORDER BY day))\n      / NULLIF(LAG(wau_7d) OVER (PARTITION BY country ORDER BY day), 0),\n      4\n    ) AS wau_change_pct\n  FROM daily_country\n)\nSELECT\n  day,\n  country,\n  dau,\n  wau_7d,\n  new_users_7d,\n  new_user_share,\n  wau_change_pct\nFROM final\nORDER BY country, day;",
+    "expected": [
+      {
+        "columns": [
+          "day",
+          "country",
+          "dau",
+          "wau_7d",
+          "new_users_7d",
+          "new_user_share",
+          "wau_change_pct"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            "CA",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-02",
+            "CA",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-03",
+            "CA",
+            1,
+            1,
+            1,
+            1.0,
+            null
+          ],
+          [
+            "2024-01-04",
+            "CA",
+            1,
+            2,
+            2,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-05",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-06",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-07",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-08",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-09",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-10",
+            "CA",
+            1,
+            2,
+            1,
+            0.5,
+            0.0
+          ],
+          [
+            "2024-01-11",
+            "CA",
+            0,
+            1,
+            0,
+            0.0,
+            -0.5
+          ],
+          [
+            "2024-01-12",
+            "CA",
+            0,
+            1,
+            0,
+            0.0,
+            0.0
+          ],
+          [
+            "2024-01-13",
+            "CA",
+            0,
+            1,
+            0,
+            0.0,
+            0.0
+          ],
+          [
+            "2024-01-14",
+            "CA",
+            1,
+            2,
+            0,
+            0.0,
+            1.0
+          ],
+          [
+            "2024-01-01",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-02",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-03",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-04",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-05",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-06",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-07",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-08",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-09",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-10",
+            "UK",
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            "2024-01-11",
+            "UK",
+            1,
+            1,
+            1,
+            1.0,
+            null
+          ],
+          [
+            "2024-01-12",
+            "UK",
+            1,
+            2,
+            2,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-13",
+            "UK",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-14",
+            "UK",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-01",
+            "US",
+            2,
+            2,
+            2,
+            1.0,
+            null
+          ],
+          [
+            "2024-01-02",
+            "US",
+            1,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-03",
+            "US",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-04",
+            "US",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-05",
+            "US",
+            1,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-06",
+            "US",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-07",
+            "US",
+            0,
+            2,
+            2,
+            1.0,
+            0.0
+          ],
+          [
+            "2024-01-08",
+            "US",
+            1,
+            2,
+            1,
+            0.5,
+            0.0
+          ],
+          [
+            "2024-01-09",
+            "US",
+            1,
+            3,
+            1,
+            0.3333,
+            0.5
+          ],
+          [
+            "2024-01-10",
+            "US",
+            0,
+            3,
+            1,
+            0.3333,
+            0.0
+          ],
+          [
+            "2024-01-11",
+            "US",
+            0,
+            3,
+            1,
+            0.3333,
+            0.0
+          ],
+          [
+            "2024-01-12",
+            "US",
+            0,
+            2,
+            1,
+            0.5,
+            -0.3333
+          ],
+          [
+            "2024-01-13",
+            "US",
+            0,
+            2,
+            1,
+            0.5,
+            0.0
+          ],
+          [
+            "2024-01-14",
+            "US",
+            1,
+            3,
+            1,
+            0.3333,
+            0.5
+          ]
+        ]
+      }
+    ]
+  },
+  "029_cohort_weekly_retention_rolling": {
+    "question": "For each signup cohort week + region, compute weekly retention and a rolling 4-week average retention.",
+    "tables": "-- Challenge 029: Cohort weekly retention + rolling 4-week retention\n-- Goal: For each signup cohort week + region, compute weekly retention rate\n-- and rolling 4-week avg retention.\n\nDROP TABLE IF EXISTS users;\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE users (\n  user_id     INTEGER PRIMARY KEY,\n  region      TEXT NOT NULL,\n  signup_date TEXT NOT NULL -- YYYY-MM-DD\n);\n\nCREATE TABLE events (\n  event_id    INTEGER PRIMARY KEY,\n  user_id     INTEGER NOT NULL,\n  event_date  TEXT NOT NULL, -- YYYY-MM-DD\n  event_type  TEXT NOT NULL,\n  FOREIGN KEY(user_id) REFERENCES users(user_id)\n);\n\n-- Users (two cohorts across regions)\nINSERT INTO users (user_id, region, signup_date) VALUES\n  (101, 'US', '2024-01-01'),\n  (102, 'US', '2024-01-03'),\n  (103, 'US', '2024-01-06'),\n  (104, 'CA', '2024-01-02'),\n  (105, 'CA', '2024-01-06'),\n  (106, 'UK', '2024-01-08'),\n  (107, 'UK', '2024-01-10'),\n  (108, 'US', '2024-01-09'),\n  (109, 'CA', '2024-01-09'),\n  (110, 'UK', '2024-01-14');\n\n-- Events (activity spread across weeks; some users churn/return)\nINSERT INTO events (event_id, user_id, event_date, event_type) VALUES\n  (1, 101, '2024-01-01', 'login'),\n  (2, 101, '2024-01-09', 'login'),\n  (3, 101, '2024-01-16', 'login'),\n  (4, 101, '2024-01-30', 'login'),\n\n  (5, 102, '2024-01-03', 'login'),\n  (6, 102, '2024-01-10', 'login'),\n\n  (7, 103, '2024-01-06', 'login'),\n  (8, 103, '2024-01-20', 'login'),\n\n  (9, 104, '2024-01-02', 'login'),\n  (10, 104, '2024-01-08', 'login'),\n  (11, 104, '2024-01-22', 'login'),\n\n  (12, 105, '2024-01-06', 'login'),\n  (13, 105, '2024-01-15', 'login'),\n  (14, 105, '2024-01-29', 'login'),\n\n  (15, 106, '2024-01-08', 'login'),\n  (16, 106, '2024-01-15', 'login'),\n\n  (17, 107, '2024-01-10', 'login'),\n  (18, 107, '2024-01-24', 'login'),\n\n  (19, 108, '2024-01-09', 'login'),\n  (20, 108, '2024-01-23', 'login'),\n\n  (21, 109, '2024-01-09', 'login'),\n  (22, 109, '2024-01-16', 'login'),\n\n  (23, 110, '2024-01-14', 'login');",
+    "query": "-- Output columns:\n-- cohort_week | region | week_n | active_users | cohort_size | retention_rate | rolling_4wk_retention\n\nWITH user_cohorts AS (\n  SELECT\n    u.user_id,\n    u.region,\n    date(u.signup_date, '-' || ((cast(strftime('%w', u.signup_date) as integer) + 6) % 7) || ' days') AS cohort_week_start\n  FROM users u\n),\nevent_weeks AS (\n  SELECT\n    e.user_id,\n    date(e.event_date, '-' || ((cast(strftime('%w', e.event_date) as integer) + 6) % 7) || ' days') AS event_week_start\n  FROM events e\n),\ncohort_activity AS (\n  SELECT\n    uc.cohort_week_start AS cohort_week,\n    uc.region,\n    ew.event_week_start AS activity_week,\n    CAST((julianday(ew.event_week_start) - julianday(uc.cohort_week_start)) / 7 AS integer) AS week_n,\n    uc.user_id\n  FROM user_cohorts uc\n  JOIN event_weeks ew\n    ON ew.user_id = uc.user_id\n  WHERE ew.event_week_start >= uc.cohort_week_start\n),\nactive_by_week AS (\n  SELECT\n    cohort_week,\n    region,\n    week_n,\n    COUNT(DISTINCT user_id) AS active_users\n  FROM cohort_activity\n  GROUP BY 1,2,3\n),\ncohort_sizes AS (\n  SELECT\n    cohort_week_start AS cohort_week,\n    region,\n    COUNT(*) AS cohort_size\n  FROM user_cohorts\n  GROUP BY 1,2\n),\njoined AS (\n  SELECT\n    a.cohort_week,\n    a.region,\n    a.week_n,\n    a.active_users,\n    cs.cohort_size,\n    ROUND(1.0 * a.active_users / cs.cohort_size, 4) AS retention_rate\n  FROM active_by_week a\n  JOIN cohort_sizes cs\n    ON cs.cohort_week = a.cohort_week\n   AND cs.region = a.region\n)\nSELECT\n  cohort_week,\n  region,\n  week_n,\n  active_users,\n  cohort_size,\n  retention_rate,\n  ROUND(\n    AVG(retention_rate) OVER (\n      PARTITION BY cohort_week, region\n      ORDER BY week_n\n      ROWS BETWEEN 3 PRECEDING AND CURRENT ROW\n    ),\n    4\n  ) AS rolling_4wk_retention\nFROM joined\nORDER BY cohort_week, region, week_n;",
+    "expected": [
+      {
+        "columns": [
+          "cohort_week",
+          "region",
+          "week_n",
+          "active_users",
+          "cohort_size",
+          "retention_rate",
+          "rolling_4wk_retention"
+        ],
+        "rows": [
+          [
+            "2024-01-01",
+            "CA",
+            0,
+            2,
+            2,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-01",
+            "CA",
+            1,
+            1,
+            2,
+            0.5,
+            0.75
+          ],
+          [
+            "2024-01-01",
+            "CA",
+            2,
+            1,
+            2,
+            0.5,
+            0.6667
+          ],
+          [
+            "2024-01-01",
+            "CA",
+            3,
+            1,
+            2,
+            0.5,
+            0.625
+          ],
+          [
+            "2024-01-01",
+            "CA",
+            4,
+            1,
+            2,
+            0.5,
+            0.5
+          ],
+          [
+            "2024-01-01",
+            "US",
+            0,
+            3,
+            3,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-01",
+            "US",
+            1,
+            2,
+            3,
+            0.6667,
+            0.8334
+          ],
+          [
+            "2024-01-01",
+            "US",
+            2,
+            2,
+            3,
+            0.6667,
+            0.7778
+          ],
+          [
+            "2024-01-01",
+            "US",
+            4,
+            1,
+            3,
+            0.3333,
+            0.6667
+          ],
+          [
+            "2024-01-08",
+            "CA",
+            0,
+            1,
+            1,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-08",
+            "CA",
+            1,
+            1,
+            1,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-08",
+            "UK",
+            0,
+            3,
+            3,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-08",
+            "UK",
+            1,
+            1,
+            3,
+            0.3333,
+            0.6666
+          ],
+          [
+            "2024-01-08",
+            "UK",
+            2,
+            1,
+            3,
+            0.3333,
+            0.5555
+          ],
+          [
+            "2024-01-08",
+            "US",
+            0,
+            1,
+            1,
+            1.0,
+            1.0
+          ],
+          [
+            "2024-01-08",
+            "US",
+            2,
+            1,
+            1,
+            1.0,
+            1.0
+          ]
+        ]
+      }
+    ]
+  },
+  "030_top_customers_monthly_ties": {
+    "question": "- Aggregate monthly revenue by customer\n- Rank customers per month using RANK() (ties allowed)\n- Return top 3 ranks per month (ties can produce more than 3 rows)\n- Include month total revenue, revenue share, and month-over-month change per customer",
+    "tables": "-- Challenge 030: Top customers per month (with ties) + MoM change + share of month revenue\n-- Goal:\n-- 1) Aggregate monthly revenue by customer\n-- 2) Rank customers per month (handle ties)\n-- 3) Return top 3 ranks per month (so ties can produce >3 rows)\n-- 4) Include:\n--    - customer_month_revenue\n--    - month_total_revenue\n--    - revenue_share_of_month\n--    - mom_revenue_change (vs previous month for that customer)\n\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INTEGER PRIMARY KEY,\n  customer_name TEXT NOT NULL\n);\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date TEXT NOT NULL,   -- YYYY-MM-DD\n  amount_usd REAL NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO customers (customer_id, customer_name) VALUES\n  (101, 'Ava'),\n  (102, 'Ben'),\n  (103, 'Cara'),\n  (104, 'Dan'),\n  (105, 'Eli'),\n  (106, 'Fay');\n\n-- January\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (1, 101, '2024-01-03', 120.00),\n  (2, 101, '2024-01-18',  80.00),  -- Ava Jan total 200\n  (3, 102, '2024-01-05', 150.00),  -- Ben Jan total 150\n  (4, 103, '2024-01-08', 150.00),  -- Cara Jan total 150 (tie with Ben)\n  (5, 104, '2024-01-20',  90.00),  -- Dan Jan total 90\n  (6, 105, '2024-01-22',  60.00);  -- Eli Jan total 60\n\n-- February\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (7,  101, '2024-02-02', 140.00),  -- Ava Feb total 140\n  (8,  102, '2024-02-06', 140.00),  -- Ben Feb total 140 (tie with Ava)\n  (9,  103, '2024-02-10',  70.00),\n  (10, 104, '2024-02-12', 200.00),  -- Dan Feb total 200 (top)\n  (11, 105, '2024-02-25',  60.00),\n  (12, 106, '2024-02-28',  60.00);\n\n-- March\nINSERT INTO orders (order_id, customer_id, order_date, amount_usd) VALUES\n  (13, 101, '2024-03-01',  90.00),\n  (14, 102, '2024-03-03',  50.00),\n  (15, 103, '2024-03-08', 220.00),  -- Cara Mar total 220 (top)\n  (16, 104, '2024-03-10', 220.00),  -- Dan Mar total 220 (tie top)\n  (17, 106, '2024-03-15',  80.00),\n  (18, 105, '2024-03-20',  80.00);",
+    "query": "-- Output columns:\n-- month | customer_id | customer_name | customer_month_revenue | rank_in_month\n-- month_total_revenue | revenue_share_of_month | prev_month_revenue | mom_revenue_change\n\nWITH monthly AS (\n  SELECT\n    strftime('%Y-%m', o.order_date) AS month,\n    o.customer_id,\n    SUM(o.amount_usd) AS customer_month_revenue\n  FROM orders o\n  GROUP BY 1, 2\n),\nmonthly_with_names AS (\n  SELECT\n    m.month,\n    m.customer_id,\n    c.customer_name,\n    m.customer_month_revenue\n  FROM monthly m\n  JOIN customers c\n    ON c.customer_id = m.customer_id\n),\nranked AS (\n  SELECT\n    month,\n    customer_id,\n    customer_name,\n    customer_month_revenue,\n    RANK() OVER (\n      PARTITION BY month\n      ORDER BY customer_month_revenue DESC\n    ) AS rank_in_month,\n    SUM(customer_month_revenue) OVER (PARTITION BY month) AS month_total_revenue\n  FROM monthly_with_names\n),\nwith_mom AS (\n  SELECT\n    month,\n    customer_id,\n    customer_name,\n    customer_month_revenue,\n    rank_in_month,\n    month_total_revenue,\n    ROUND(1.0 * customer_month_revenue / NULLIF(month_total_revenue, 0), 4) AS revenue_share_of_month,\n    LAG(customer_month_revenue) OVER (\n      PARTITION BY customer_id\n      ORDER BY month\n    ) AS prev_month_revenue\n  FROM ranked\n)\nSELECT\n  month,\n  customer_id,\n  customer_name,\n  customer_month_revenue,\n  rank_in_month,\n  month_total_revenue,\n  revenue_share_of_month,\n  prev_month_revenue,\n  CASE\n    WHEN prev_month_revenue IS NULL THEN NULL\n    ELSE ROUND(customer_month_revenue - prev_month_revenue, 2)\n  END AS mom_revenue_change\nFROM with_mom\nWHERE rank_in_month <= 3\nORDER BY month, rank_in_month, customer_month_revenue DESC, customer_id;",
+    "expected": [
+      {
+        "columns": [
+          "month",
+          "customer_id",
+          "customer_name",
+          "customer_month_revenue",
+          "rank_in_month",
+          "month_total_revenue",
+          "revenue_share_of_month",
+          "prev_month_revenue",
+          "mom_revenue_change"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            101,
+            "Ava",
+            200.0,
+            1,
+            650.0,
+            0.3077,
+            null,
+            null
+          ],
+          [
+            "2024-01",
+            102,
+            "Ben",
+            150.0,
+            2,
+            650.0,
+            0.2308,
+            null,
+            null
+          ],
+          [
+            "2024-01",
+            103,
+            "Cara",
+            150.0,
+            2,
+            650.0,
+            0.2308,
+            null,
+            null
+          ],
+          [
+            "2024-02",
+            104,
+            "Dan",
+            200.0,
+            1,
+            670.0,
+            0.2985,
+            90.0,
+            110.0
+          ],
+          [
+            "2024-02",
+            101,
+            "Ava",
+            140.0,
+            2,
+            670.0,
+            0.209,
+            200.0,
+            -60.0
+          ],
+          [
+            "2024-02",
+            102,
+            "Ben",
+            140.0,
+            2,
+            670.0,
+            0.209,
+            150.0,
+            -10.0
+          ],
+          [
+            "2024-03",
+            103,
+            "Cara",
+            220.0,
+            1,
+            740.0,
+            0.2973,
+            70.0,
+            150.0
+          ],
+          [
+            "2024-03",
+            104,
+            "Dan",
+            220.0,
+            1,
+            740.0,
+            0.2973,
+            200.0,
+            20.0
+          ],
+          [
+            "2024-03",
+            101,
+            "Ava",
+            90.0,
+            3,
+            740.0,
+            0.1216,
+            140.0,
+            -50.0
+          ]
+        ]
+      }
+    ]
+  },
+  "031_longest_activity_streak": {
+    "question": "For each user, find the longest streak of consecutive active days.",
+    "tables": "-- Challenge 031: Longest consecutive-day activity streak (gap & islands)\n-- Goal: For each user, find their longest streak of consecutive active days.\n-- Output should include:\n--   user_id, longest_streak_days, streak_start, streak_end\n\nDROP TABLE IF EXISTS activity;\n\nCREATE TABLE activity (\n  activity_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  activity_date TEXT NOT NULL  -- YYYY-MM-DD\n);\n\n-- Sample activity with gaps and multiple streaks\nINSERT INTO activity (activity_id, user_id, activity_date) VALUES\n  -- user 101: streaks 3 days (1-3), 2 days (6-7), 4 days (10-13)\n  (1, 101, '2024-01-01'),\n  (2, 101, '2024-01-02'),\n  (3, 101, '2024-01-03'),\n  (4, 101, '2024-01-06'),\n  (5, 101, '2024-01-07'),\n  (6, 101, '2024-01-10'),\n  (7, 101, '2024-01-11'),\n  (8, 101, '2024-01-12'),\n  (9, 101, '2024-01-13'),\n\n  -- user 102: streaks 1 day (2), 3 days (5-7), 3 days (10-12)\n  (10, 102, '2024-01-02'),\n  (11, 102, '2024-01-05'),\n  (12, 102, '2024-01-06'),\n  (13, 102, '2024-01-07'),\n  (14, 102, '2024-01-10'),\n  (15, 102, '2024-01-11'),\n  (16, 102, '2024-01-12'),\n\n  -- user 103: streaks 2 days (1-2), 1 day (4), 5 days (8-12)\n  (17, 103, '2024-01-01'),\n  (18, 103, '2024-01-02'),\n  (19, 103, '2024-01-04'),\n  (20, 103, '2024-01-08'),\n  (21, 103, '2024-01-09'),\n  (22, 103, '2024-01-10'),\n  (23, 103, '2024-01-11'),\n  (24, 103, '2024-01-12');",
+    "query": "-- Output columns:\n-- user_id | longest_streak_days | streak_start | streak_end\n\nWITH dedup AS (\n  -- Safety: if the table ever has multiple rows per user per day\n  SELECT DISTINCT\n    user_id,\n    date(activity_date) AS activity_date\n  FROM activity\n),\nnumbered AS (\n  SELECT\n    user_id,\n    activity_date,\n    ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY activity_date) AS rn\n  FROM dedup\n),\nislands AS (\n  -- Gap & islands trick:\n  -- For consecutive days, (julianday(date) - rn) stays constant\n  SELECT\n    user_id,\n    activity_date,\n    rn,\n    (julianday(activity_date) - rn) AS island_key\n  FROM numbered\n),\nstreaks AS (\n  SELECT\n    user_id,\n    MIN(activity_date) AS streak_start,\n    MAX(activity_date) AS streak_end,\n    COUNT(*) AS streak_days\n  FROM islands\n  GROUP BY user_id, island_key\n),\nranked AS (\n  SELECT\n    user_id,\n    streak_days,\n    streak_start,\n    streak_end,\n    ROW_NUMBER() OVER (\n      PARTITION BY user_id\n      ORDER BY streak_days DESC, streak_start ASC\n    ) AS pick_one\n  FROM streaks\n)\nSELECT\n  user_id,\n  streak_days AS longest_streak_days,\n  streak_start,\n  streak_end\nFROM ranked\nWHERE pick_one = 1\nORDER BY user_id;",
+    "expected": [
+      {
+        "columns": [
+          "user_id",
+          "longest_streak_days",
+          "streak_start",
+          "streak_end"
+        ],
+        "rows": [
+          [
+            101,
+            4,
+            "2024-01-10",
+            "2024-01-13"
+          ],
+          [
+            102,
+            3,
+            "2024-01-05",
+            "2024-01-07"
+          ],
+          [
+            103,
+            5,
+            "2024-01-08",
+            "2024-01-12"
+          ]
+        ]
+      }
+    ]
+  },
+  "032_sessionization_30min": {
+    "question": "Split each user’s events into sessions. A new session starts when the gap from the previous event is more than 30 minutes.",
+    "tables": "-- Challenge 032: Sessionization with 30-minute inactivity gap\n-- Goal:\n-- For each user, split events into sessions where a new session starts\n-- when the gap from the previous event is > 30 minutes.\n--\n-- Output (per session):\n-- user_id | session_id | session_start | session_end | events_in_session | session_minutes\n\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE events (\n  event_id   INTEGER PRIMARY KEY,\n  user_id    INTEGER NOT NULL,\n  event_ts   TEXT NOT NULL -- ISO: YYYY-MM-DD HH:MM:SS\n);\n\n-- Sample events\nINSERT INTO events (event_id, user_id, event_ts) VALUES\n  -- user 101: 3 sessions\n  (1, 101, '2024-01-01 09:00:00'),\n  (2, 101, '2024-01-01 09:10:00'),\n  (3, 101, '2024-01-01 09:45:00'),  -- gap 35 min -> new session\n  (4, 101, '2024-01-01 09:55:00'),\n  (5, 101, '2024-01-01 11:00:00'),  -- gap 65 min -> new session\n  (6, 101, '2024-01-01 11:05:00'),\n\n  -- user 102: 2 sessions\n  (7, 102, '2024-01-02 14:00:00'),\n  (8, 102, '2024-01-02 14:20:00'),\n  (9, 102, '2024-01-02 14:40:00'),  -- gap 20 min -> same session\n  (10,102, '2024-01-02 15:30:01'),  -- gap > 30 -> new session\n  (11,102, '2024-01-02 15:40:00'),\n\n  -- user 103: edge case (single event)\n  (12,103, '2024-01-03 08:00:00');",
+    "query": "-- Output:\n-- user_id | session_id | session_start | session_end | events_in_session | session_minutes\n\nWITH ordered AS (\n  SELECT\n    user_id,\n    event_ts,\n    LAG(event_ts) OVER (PARTITION BY user_id ORDER BY event_ts) AS prev_ts\n  FROM events\n),\nflags AS (\n  SELECT\n    user_id,\n    event_ts,\n    CASE\n      WHEN prev_ts IS NULL THEN 1\n      WHEN (julianday(event_ts) - julianday(prev_ts)) * 24.0 * 60.0 > 30.0 THEN 1\n      ELSE 0\n    END AS is_new_session\n  FROM ordered\n),\nsessionized AS (\n  SELECT\n    user_id,\n    event_ts,\n    SUM(is_new_session) OVER (\n      PARTITION BY user_id\n      ORDER BY event_ts\n      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n    ) AS session_id\n  FROM flags\n)\nSELECT\n  user_id,\n  session_id,\n  MIN(event_ts) AS session_start,\n  MAX(event_ts) AS session_end,\n  COUNT(*) AS events_in_session,\n  CAST(ROUND((julianday(MAX(event_ts)) - julianday(MIN(event_ts))) * 24.0 * 60.0, 0) AS INT) AS session_minutes\nFROM sessionized\nGROUP BY user_id, session_id\nORDER BY user_id, session_id;",
+    "expected": [
+      {
+        "columns": [
+          "user_id",
+          "session_id",
+          "session_start",
+          "session_end",
+          "events_in_session",
+          "session_minutes"
+        ],
+        "rows": [
+          [
+            101,
+            1,
+            "2024-01-01 09:00:00",
+            "2024-01-01 09:10:00",
+            2,
+            10
+          ],
+          [
+            101,
+            2,
+            "2024-01-01 09:45:00",
+            "2024-01-01 09:55:00",
+            2,
+            10
+          ],
+          [
+            101,
+            3,
+            "2024-01-01 11:00:00",
+            "2024-01-01 11:05:00",
+            2,
+            5
+          ],
+          [
+            102,
+            1,
+            "2024-01-02 14:00:00",
+            "2024-01-02 14:40:00",
+            3,
+            40
+          ],
+          [
+            102,
+            2,
+            "2024-01-02 15:30:01",
+            "2024-01-02 15:40:00",
+            2,
+            10
+          ],
+          [
+            103,
+            1,
+            "2024-01-03 08:00:00",
+            "2024-01-03 08:00:00",
+            1,
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "033_session_funnel_conversion": {
+    "question": "- Split events into sessions using a 30-minute inactivity gap\n- For each session, check whether it contains the funnel steps:\n  - view\n  - add_to_cart\n  - purchase\n- Count funnel conversion by region, where steps must occur within the same session",
+    "tables": "-- Challenge 033: Session funnel conversion (view -> add_to_cart -> purchase)\n-- Goal:\n-- 1) Sessionize events using 30-minute inactivity gap\n-- 2) For each session, flag whether it includes:\n--      viewed, added_to_cart, purchased\n-- 3) Count sessions by region and compute conversion rates:\n--      view_sessions, cart_sessions, purchase_sessions\n--      cart_rate_from_view, purchase_rate_from_view, purchase_rate_from_cart\n\nDROP TABLE IF EXISTS users;\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE users (\n  user_id INTEGER PRIMARY KEY,\n  region TEXT NOT NULL\n);\n\nCREATE TABLE events (\n  event_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  event_ts TEXT NOT NULL,        -- YYYY-MM-DD HH:MM:SS\n  event_name TEXT NOT NULL,      -- 'view' | 'add_to_cart' | 'purchase'\n  FOREIGN KEY(user_id) REFERENCES users(user_id)\n);\n\nINSERT INTO users (user_id, region) VALUES\n  (101, 'US'),\n  (102, 'US'),\n  (103, 'CA'),\n  (104, 'CA'),\n  (105, 'UK');\n\n-- Events are designed to create multiple sessions and partial funnels\nINSERT INTO events (event_id, user_id, event_ts, event_name) VALUES\n  -- 101 (US): full funnel in one session, then view-only session\n  (1, 101, '2024-01-01 09:00:00', 'view'),\n  (2, 101, '2024-01-01 09:05:00', 'add_to_cart'),\n  (3, 101, '2024-01-01 09:12:00', 'purchase'),\n  (4, 101, '2024-01-01 10:00:00', 'view'), -- new session (>30 min gap)\n\n  -- 102 (US): view + cart but no purchase\n  (5, 102, '2024-01-02 14:00:00', 'view'),\n  (6, 102, '2024-01-02 14:10:00', 'add_to_cart'),\n\n  -- 103 (CA): purchase but missing cart (should not count as full funnel)\n  (7, 103, '2024-01-03 11:00:00', 'view'),\n  (8, 103, '2024-01-03 11:25:00', 'purchase'),\n\n  -- 104 (CA): two sessions: view only, then full funnel\n  (9,  104, '2024-01-04 08:00:00', 'view'),\n  (10, 104, '2024-01-04 09:10:00', 'view'),        -- new session\n  (11, 104, '2024-01-04 09:15:00', 'add_to_cart'),\n  (12, 104, '2024-01-04 09:20:00', 'purchase'),\n\n  -- 105 (UK): view + cart + purchase but purchase happens in next session (should not count)\n  (13, 105, '2024-01-05 16:00:00', 'view'),\n  (14, 105, '2024-01-05 16:10:00', 'add_to_cart'),\n  (15, 105, '2024-01-05 17:00:00', 'purchase');    -- new session, purchase-only",
+    "query": "-- Output columns (by region):\n-- region | sessions_total | view_sessions | cart_sessions | purchase_sessions\n-- cart_rate_from_view | purchase_rate_from_view | purchase_rate_from_cart\n\nWITH ordered AS (\n  SELECT\n    e.user_id,\n    e.event_ts,\n    e.event_name,\n    LAG(e.event_ts) OVER (PARTITION BY e.user_id ORDER BY e.event_ts) AS prev_ts\n  FROM events e\n),\nflags AS (\n  SELECT\n    user_id,\n    event_ts,\n    event_name,\n    CASE\n      WHEN prev_ts IS NULL THEN 1\n      WHEN (julianday(event_ts) - julianday(prev_ts)) * 24.0 * 60.0 > 30.0 THEN 1\n      ELSE 0\n    END AS is_new_session\n  FROM ordered\n),\nsessionized AS (\n  SELECT\n    user_id,\n    event_ts,\n    event_name,\n    SUM(is_new_session) OVER (\n      PARTITION BY user_id\n      ORDER BY event_ts\n      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n    ) AS session_id\n  FROM flags\n),\nsession_facts AS (\n  SELECT\n    s.user_id,\n    s.session_id,\n    MAX(CASE WHEN s.event_name = 'view' THEN 1 ELSE 0 END) AS has_view,\n    MAX(CASE WHEN s.event_name = 'add_to_cart' THEN 1 ELSE 0 END) AS has_cart,\n    MAX(CASE WHEN s.event_name = 'purchase' THEN 1 ELSE 0 END) AS has_purchase\n  FROM sessionized s\n  GROUP BY s.user_id, s.session_id\n),\nby_region AS (\n  SELECT\n    u.region,\n    COUNT(*) AS sessions_total,\n    SUM(has_view) AS view_sessions,\n    SUM(CASE WHEN has_view = 1 AND has_cart = 1 THEN 1 ELSE 0 END) AS cart_sessions,\n    SUM(CASE WHEN has_view = 1 AND has_cart = 1 AND has_purchase = 1 THEN 1 ELSE 0 END) AS purchase_sessions\n  FROM session_facts f\n  JOIN users u\n    ON u.user_id = f.user_id\n  GROUP BY u.region\n)\nSELECT\n  region,\n  sessions_total,\n  view_sessions,\n  cart_sessions,\n  purchase_sessions,\n  ROUND(1.0 * cart_sessions / NULLIF(view_sessions, 0), 4) AS cart_rate_from_view,\n  ROUND(1.0 * purchase_sessions / NULLIF(view_sessions, 0), 4) AS purchase_rate_from_view,\n  ROUND(1.0 * purchase_sessions / NULLIF(cart_sessions, 0), 4) AS purchase_rate_from_cart\nFROM by_region\nORDER BY region;",
+    "expected": [
+      {
+        "columns": [
+          "region",
+          "sessions_total",
+          "view_sessions",
+          "cart_sessions",
+          "purchase_sessions",
+          "cart_rate_from_view",
+          "purchase_rate_from_view",
+          "purchase_rate_from_cart"
+        ],
+        "rows": [
+          [
+            "CA",
+            3,
+            3,
+            1,
+            1,
+            0.3333,
+            0.3333,
+            1.0
+          ],
+          [
+            "UK",
+            2,
+            1,
+            1,
+            0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            "US",
+            3,
+            3,
+            2,
+            1,
+            0.6667,
+            0.3333,
+            0.5
+          ]
+        ]
+      }
+    ]
+  },
+  "034_reactivation_cohorts": {
+    "question": "Definition:\n- A reactivation happens when a user has an event after being inactive for more than 14 days.\n- The cohort is the month of the reactivation date (YYYY-MM).\n- A user is retained next month if they have any event in the next calendar month.",
+    "tables": "-- Challenge 034: Reactivation cohorts (gap > 14 days) + retention after reactivation\n-- Definitions:\n-- - A \"reactivation\" happens when a user has an event after being inactive for > 14 days.\n-- - The reactivation_cohort is the month (YYYY-MM) of that reactivation date.\n-- Goal output:\n-- reactivation_month | users_reactivated | retained_next_month | retention_rate_next_month\n\nDROP TABLE IF EXISTS events;\n\nCREATE TABLE events (\n  event_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  event_date TEXT NOT NULL   -- YYYY-MM-DD\n);\n\n-- Sample data with gaps > 14 days and multiple reactivations possible\nINSERT INTO events (event_id, user_id, event_date) VALUES\n  -- user 101: active, then gap 20 days, returns, then returns next month\n  (1, 101, '2024-01-01'),\n  (2, 101, '2024-01-05'),\n  (3, 101, '2024-01-25'),  -- reactivation (gap 20 days)\n  (4, 101, '2024-02-03'),  -- retained next month\n\n  -- user 102: gap 16 days, reactivates, but no next-month activity\n  (5, 102, '2024-01-02'),\n  (6, 102, '2024-01-18'),  -- reactivation (gap 16 days)\n\n  -- user 103: no big gap (not a reactivation)\n  (7, 103, '2024-01-03'),\n  (8, 103, '2024-01-10'),\n  (9, 103, '2024-01-20'),\n\n  -- user 104: long gap crossing months, reactivates in Feb, then active in Mar\n  (10,104, '2024-01-04'),\n  (11,104, '2024-02-10'),  -- reactivation (gap > 14)\n  (12,104, '2024-03-02'),  -- retained next month (Mar)\n\n  -- user 105: multiple reactivations; we count each reactivation event separately\n  (13,105, '2024-01-01'),\n  (14,105, '2024-01-30'),  -- reactivation (gap 29)\n  (15,105, '2024-02-20'),  -- reactivation again (gap 21)\n  (16,105, '2024-03-01');  -- retained next month after Feb reactivation",
+    "query": "-- Output:\n-- reactivation_month | users_reactivated | retained_next_month | retention_rate_next_month\n--\n-- Notes:\n-- - We treat each reactivation event as belonging to a cohort month.\n-- - \"Retained next month\" means the user has at least one event in the next calendar month.\n\nWITH dedup AS (\n  SELECT DISTINCT\n    user_id,\n    date(event_date) AS event_date\n  FROM events\n),\nordered AS (\n  SELECT\n    user_id,\n    event_date,\n    LAG(event_date) OVER (PARTITION BY user_id ORDER BY event_date) AS prev_date\n  FROM dedup\n),\nreactivations AS (\n  SELECT\n    user_id,\n    event_date AS reactivation_date,\n    strftime('%Y-%m', event_date) AS reactivation_month,\n    date(strftime('%Y-%m-01', event_date), '+1 month') AS next_month_start,\n    date(strftime('%Y-%m-01', event_date), '+2 month') AS next_month_end\n  FROM ordered\n  WHERE prev_date IS NOT NULL\n    AND (julianday(event_date) - julianday(prev_date)) > 14\n),\nretained_flag AS (\n  SELECT\n    r.user_id,\n    r.reactivation_date,\n    r.reactivation_month,\n    CASE\n      WHEN EXISTS (\n        SELECT 1\n        FROM dedup e\n        WHERE e.user_id = r.user_id\n          AND e.event_date >= r.next_month_start\n          AND e.event_date <  r.next_month_end\n      )\n      THEN 1 ELSE 0\n    END AS retained_next_month\n  FROM reactivations r\n),\nby_month AS (\n  SELECT\n    reactivation_month,\n    COUNT(*) AS reactivation_events,\n    COUNT(DISTINCT user_id) AS users_reactivated,\n    SUM(retained_next_month) AS retained_next_month\n  FROM retained_flag\n  GROUP BY reactivation_month\n)\nSELECT\n  reactivation_month,\n  users_reactivated,\n  retained_next_month,\n  ROUND(1.0 * retained_next_month / NULLIF(users_reactivated, 0), 4) AS retention_rate_next_month\nFROM by_month\nORDER BY reactivation_month;",
+    "expected": [
+      {
+        "columns": [
+          "reactivation_month",
+          "users_reactivated",
+          "retained_next_month",
+          "retention_rate_next_month"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            3,
+            2,
+            0.6667
+          ],
+          [
+            "2024-02",
+            2,
+            2,
+            1.0
+          ],
+          [
+            "2024-03",
+            1,
+            0,
+            0.0
+          ]
+        ]
+      }
+    ]
+  },
+  "035_subscription_renewal_winback": {
+    "question": "Assume a 30-day billing cycle.\n\nDefinitions:\n- on_time_renewal: next payment is 25–35 days after prior payment (tolerance window)\n- missed_renewal: no on-time renewal after a payment\n- winback_30d: after a missed renewal, the user pays again within 30 days after the expected renewal date",
+    "tables": "-- Challenge 035: Subscription renewals, missed renewals, and winback within 30 days\n-- Scenario:\n-- A subscription \"billing cycle\" is 30 days.\n-- For each user, we have payment dates (when they paid).\n--\n-- Definitions:\n-- - \"on_time_renewal\": next payment happens 25 to 35 days after prior payment (tolerance window)\n-- - \"missed_renewal\": no on-time renewal after a payment\n-- - \"winback_30d\": after a missed renewal, user pays again within 30 days after the expected renewal date\n--\n-- Output per user:\n-- user_id | cycles | on_time_renewals | missed_renewals | winbacks_30d\n\nDROP TABLE IF EXISTS payments;\n\nCREATE TABLE payments (\n  payment_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  paid_date TEXT NOT NULL  -- YYYY-MM-DD\n);\n\nINSERT INTO payments (payment_id, user_id, paid_date) VALUES\n  -- user 201: renews on time twice, then misses and never returns\n  (1, 201, '2024-01-01'),\n  (2, 201, '2024-01-31'), -- 30 days (on time)\n  (3, 201, '2024-03-01'), -- 30 days (on time)\n\n  -- user 202: misses renewal but winbacks within 30 days of expected renewal\n  (4, 202, '2024-01-05'),\n  (5, 202, '2024-02-10'), -- 36 days (outside tolerance => missed renewal for Jan 5 cycle)\n  -- expected renewal date: 2024-02-04; winback window: 2024-02-04..2024-03-05 (30d)\n  -- 2024-02-10 is within that => winback_30d\n\n  -- user 203: late payment but NOT within winback window (too late)\n  (6, 203, '2024-01-10'),\n  (7, 203, '2024-03-20'), -- expected 2024-02-09; winback window ends 2024-03-10\n\n  -- user 204: messy history: on-time, then missed, then winback, then on-time again\n  (8,  204, '2024-01-01'),\n  (9,  204, '2024-01-30'), -- 29 days on time\n  (10, 204, '2024-03-10'), -- expected 2024-02-29; this is 40 days after Jan 30 => missed renewal\n  -- winback window from expected 2024-02-29 to 2024-03-30 -> 2024-03-10 qualifies as winback\n  (11, 204, '2024-04-09'); -- 30 days from 2024-03-10 (on time)",
+    "query": "-- Output per user:\n-- user_id | cycles | on_time_renewals | missed_renewals | winbacks_30d\n--\n-- Notes:\n-- - \"cycle\" here means each payment that should be followed by an on-time renewal.\n-- - The last payment for a user is treated as a cycle that may be missed (no future payment).\n\nWITH ordered AS (\n  SELECT\n    user_id,\n    date(paid_date) AS paid_date,\n    LEAD(date(paid_date)) OVER (PARTITION BY user_id ORDER BY date(paid_date)) AS next_paid_date\n  FROM payments\n),\nexpected AS (\n  SELECT\n    user_id,\n    paid_date,\n    next_paid_date,\n    date(paid_date, '+30 day') AS expected_renewal_date,\n    date(paid_date, '+25 day') AS on_time_start,\n    date(paid_date, '+35 day') AS on_time_end,\n    date(paid_date, '+60 day') AS winback_end -- expected + 30 days\n  FROM ordered\n),\nclassified AS (\n  SELECT\n    user_id,\n    paid_date,\n    expected_renewal_date,\n    next_paid_date,\n    CASE\n      WHEN next_paid_date IS NOT NULL\n       AND next_paid_date BETWEEN on_time_start AND on_time_end\n      THEN 1 ELSE 0\n    END AS is_on_time_renewal,\n    CASE\n      -- missed renewal if no next payment in on-time window\n      WHEN next_paid_date IS NULL THEN 1\n      WHEN next_paid_date NOT BETWEEN on_time_start AND on_time_end THEN 1\n      ELSE 0\n    END AS is_missed_renewal,\n    CASE\n      -- winback if missed renewal AND a next payment exists within 30 days after expected renewal\n      WHEN (\n        (next_paid_date IS NULL) OR (next_paid_date NOT BETWEEN on_time_start AND on_time_end)\n      )\n      AND next_paid_date IS NOT NULL\n      AND next_paid_date >= expected_renewal_date\n      AND next_paid_date <= winback_end\n      THEN 1 ELSE 0\n    END AS is_winback_30d\n  FROM expected\n),\nby_user AS (\n  SELECT\n    user_id,\n    COUNT(*) AS cycles,\n    SUM(is_on_time_renewal) AS on_time_renewals,\n    SUM(is_missed_renewal) AS missed_renewals,\n    SUM(is_winback_30d) AS winbacks_30d\n  FROM classified\n  GROUP BY user_id\n)\nSELECT\n  user_id,\n  cycles,\n  on_time_renewals,\n  missed_renewals,\n  winbacks_30d\nFROM by_user\nORDER BY user_id;",
+    "expected": [
+      {
+        "columns": [
+          "user_id",
+          "cycles",
+          "on_time_renewals",
+          "missed_renewals",
+          "winbacks_30d"
+        ],
+        "rows": [
+          [
+            201,
+            3,
+            2,
+            1,
+            0
+          ],
+          [
+            202,
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            203,
+            2,
+            0,
+            2,
+            0
+          ],
+          [
+            204,
+            4,
+            2,
+            2,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "036_scd2_customer_dimension": {
+    "question": "Input: customer change events over time.\n\nGoal: build a dimension history table with:\n- effective_start = change date\n- effective_end = day before the next change date (or NULL if current)\n- is_current = 1 for the latest row per customer",
+    "tables": "-- Challenge 036: SCD Type 2 (customer dimension history) in pure SQL\n-- Input: change events showing customer attribute updates over time\n-- Goal: produce a dimension history table with:\n--   customer_id, tier, region, effective_start, effective_end, is_current\n--\n-- Rules:\n-- - effective_start = change_date\n-- - effective_end = day before next change_date for that customer (or NULL for current)\n-- - is_current = 1 for the latest row per customer else 0\n\nDROP TABLE IF EXISTS customer_changes;\n\nCREATE TABLE customer_changes (\n  change_id   INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  change_date TEXT NOT NULL,     -- YYYY-MM-DD\n  tier        TEXT NOT NULL,     -- e.g., 'basic','plus','pro'\n  region      TEXT NOT NULL      -- e.g., 'US','CA','UK'\n);\n\n-- Customer 1 changes tier, then region, then tier again\nINSERT INTO customer_changes (change_id, customer_id, change_date, tier, region) VALUES\n  (1, 1, '2024-01-01', 'basic', 'US'),\n  (2, 1, '2024-02-10', 'plus',  'US'),\n  (3, 1, '2024-03-05', 'plus',  'CA'),\n  (4, 1, '2024-04-01', 'pro',   'CA');\n\n-- Customer 2 changes once\nINSERT INTO customer_changes (change_id, customer_id, change_date, tier, region) VALUES\n  (5, 2, '2024-01-15', 'basic', 'UK'),\n  (6, 2, '2024-03-20', 'plus',  'UK');\n\n-- Customer 3 only has initial state\nINSERT INTO customer_changes (change_id, customer_id, change_date, tier, region) VALUES\n  (7, 3, '2024-02-01', 'basic', 'US');",
+    "query": "-- Output columns:\n-- customer_id | tier | region | effective_start | effective_end | is_current\n\nWITH ordered AS (\n  SELECT\n    customer_id,\n    tier,\n    region,\n    date(change_date) AS effective_start,\n    LEAD(date(change_date)) OVER (PARTITION BY customer_id ORDER BY date(change_date)) AS next_start\n  FROM customer_changes\n),\nscd2 AS (\n  SELECT\n    customer_id,\n    tier,\n    region,\n    effective_start,\n    CASE\n      WHEN next_start IS NULL THEN NULL\n      ELSE date(next_start, '-1 day')\n    END AS effective_end,\n    CASE\n      WHEN next_start IS NULL THEN 1 ELSE 0\n    END AS is_current\n  FROM ordered\n)\nSELECT\n  customer_id,\n  tier,\n  region,\n  effective_start,\n  effective_end,\n  is_current\nFROM scd2\nORDER BY customer_id, effective_start;",
+    "expected": [
+      {
+        "columns": [
+          "customer_id",
+          "tier",
+          "region",
+          "effective_start",
+          "effective_end",
+          "is_current"
+        ],
+        "rows": [
+          [
+            1,
+            "basic",
+            "US",
+            "2024-01-01",
+            "2024-02-09",
+            0
+          ],
+          [
+            1,
+            "plus",
+            "US",
+            "2024-02-10",
+            "2024-03-04",
+            0
+          ],
+          [
+            1,
+            "plus",
+            "CA",
+            "2024-03-05",
+            "2024-03-31",
+            0
+          ],
+          [
+            1,
+            "pro",
+            "CA",
+            "2024-04-01",
+            null,
+            1
+          ],
+          [
+            2,
+            "basic",
+            "UK",
+            "2024-01-15",
+            "2024-03-19",
+            0
+          ],
+          [
+            2,
+            "plus",
+            "UK",
+            "2024-03-20",
+            null,
+            1
+          ],
+          [
+            3,
+            "basic",
+            "US",
+            "2024-02-01",
+            null,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "037_incremental_fact_upsert": {
+    "question": "- Dedupe incoming staging rows by event_id (keep the latest ingested_at)\n- Upsert into fact_events\n- Keep first_seen_at (earliest) and last_seen_at (latest)\n- Allow updates when a newer ingested_at arrives for an existing event_id",
+    "tables": "-- Challenge 037: Incremental fact load (dedupe + late arrivals + upsert)\n--\n-- Scenario:\n-- You receive event batches over time. Batches can include:\n-- - duplicates (same event_id more than once)\n-- - late-arriving events (older event_ts arriving later)\n-- - updates to an existing event (same event_id with newer ingested_at)\n--\n-- Goal:\n-- Upsert from staging into fact_events, keeping the latest version per event_id\n-- based on ingested_at.\n\nDROP TABLE IF EXISTS staging_events;\nDROP TABLE IF EXISTS fact_events;\n\nCREATE TABLE staging_events (\n  event_id     INTEGER NOT NULL,\n  user_id      INTEGER NOT NULL,\n  event_ts     TEXT NOT NULL,      -- YYYY-MM-DD HH:MM:SS (when it happened)\n  event_name   TEXT NOT NULL,\n  ingested_at  TEXT NOT NULL,      -- YYYY-MM-DD HH:MM:SS (when we received it)\n  batch_id     INTEGER NOT NULL\n);\n\nCREATE TABLE fact_events (\n  event_id     INTEGER PRIMARY KEY,\n  user_id      INTEGER NOT NULL,\n  event_ts     TEXT NOT NULL,\n  event_name   TEXT NOT NULL,\n  first_seen_at TEXT NOT NULL,\n  last_seen_at  TEXT NOT NULL\n);\n\n-- Batch 1 (initial load; includes a duplicate of event_id=2 with different ingested_at)\nINSERT INTO staging_events (event_id, user_id, event_ts, event_name, ingested_at, batch_id) VALUES\n  (1, 101, '2024-01-01 09:00:00', 'view',       '2024-01-01 09:01:00', 1),\n  (2, 101, '2024-01-01 09:05:00', 'add_to_cart','2024-01-01 09:06:00', 1),\n  (2, 101, '2024-01-01 09:05:00', 'add_to_cart','2024-01-01 09:08:00', 1), -- duplicate (later ingested)\n  (3, 102, '2024-01-01 10:00:00', 'view',       '2024-01-01 10:00:30', 1);\n\n-- Batch 2 (late arrival event_id=4, and an update for event_id=3, plus a duplicate)\nINSERT INTO staging_events (event_id, user_id, event_ts, event_name, ingested_at, batch_id) VALUES\n  (4, 103, '2023-12-20 12:00:00', 'view',       '2024-01-02 08:00:00', 2), -- late arriving (old event_ts)\n  (3, 102, '2024-01-01 10:00:00', 'purchase',   '2024-01-02 08:10:00', 2), -- updated event_name, newer ingested\n  (3, 102, '2024-01-01 10:00:00', 'purchase',   '2024-01-02 08:10:00', 2), -- duplicate exact\n  (5, 101, '2024-01-02 09:00:00', 'view',       '2024-01-02 09:01:00', 2);",
+    "query": "-- Challenge 037: Incremental fact upsert (without ON CONFLICT)\n-- Works on older SQLite builds by doing: (1) dedupe staging (2) insert new (3) update existing\n\n-- 1) Build a reusable \"latest per event_id\" view from staging\nDROP VIEW IF EXISTS staging_latest;\n\nCREATE TEMP VIEW staging_latest AS\nSELECT\n  event_id,\n  user_id,\n  event_ts,\n  event_name,\n  ingested_at\nFROM (\n  SELECT\n    s.*,\n    ROW_NUMBER() OVER (\n      PARTITION BY s.event_id\n      ORDER BY datetime(s.ingested_at) DESC, s.batch_id DESC\n    ) AS rn\n  FROM staging_events s\n)\nWHERE rn = 1;\n\n-- 2) Insert brand-new event_ids into fact\nINSERT INTO fact_events (event_id, user_id, event_ts, event_name, first_seen_at, last_seen_at)\nSELECT\n  sl.event_id,\n  sl.user_id,\n  sl.event_ts,\n  sl.event_name,\n  sl.ingested_at AS first_seen_at,\n  sl.ingested_at AS last_seen_at\nFROM staging_latest sl\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM fact_events f\n  WHERE f.event_id = sl.event_id\n);\n\n-- 3) Update existing event_ids when we have a newer ingested_at\nUPDATE fact_events\nSET\n  user_id = (SELECT sl.user_id FROM staging_latest sl WHERE sl.event_id = fact_events.event_id),\n  event_ts = (SELECT sl.event_ts FROM staging_latest sl WHERE sl.event_id = fact_events.event_id),\n  event_name = (SELECT sl.event_name FROM staging_latest sl WHERE sl.event_id = fact_events.event_id),\n  last_seen_at = (SELECT sl.ingested_at FROM staging_latest sl WHERE sl.event_id = fact_events.event_id),\n  first_seen_at = CASE\n    WHEN datetime((SELECT sl.ingested_at FROM staging_latest sl WHERE sl.event_id = fact_events.event_id))\n         < datetime(fact_events.first_seen_at)\n    THEN (SELECT sl.ingested_at FROM staging_latest sl WHERE sl.event_id = fact_events.event_id)\n    ELSE fact_events.first_seen_at\n  END\nWHERE EXISTS (\n  SELECT 1\n  FROM staging_latest sl\n  WHERE sl.event_id = fact_events.event_id\n    AND datetime(sl.ingested_at) > datetime(fact_events.last_seen_at)\n);\n\n-- Final output\nSELECT\n  event_id,\n  user_id,\n  event_ts,\n  event_name,\n  first_seen_at,\n  last_seen_at\nFROM fact_events\nORDER BY event_id;",
+    "expected": [
+      {
+        "columns": [
+          "event_id",
+          "user_id",
+          "event_ts",
+          "event_name",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "rows": [
+          [
+            1,
+            101,
+            "2024-01-01 09:00:00",
+            "view",
+            "2024-01-01 09:01:00",
+            "2024-01-01 09:01:00"
+          ],
+          [
+            2,
+            101,
+            "2024-01-01 09:05:00",
+            "add_to_cart",
+            "2024-01-01 09:08:00",
+            "2024-01-01 09:08:00"
+          ],
+          [
+            3,
+            102,
+            "2024-01-01 10:00:00",
+            "purchase",
+            "2024-01-02 08:10:00",
+            "2024-01-02 08:10:00"
+          ],
+          [
+            4,
+            103,
+            "2023-12-20 12:00:00",
+            "view",
+            "2024-01-02 08:00:00",
+            "2024-01-02 08:00:00"
+          ],
+          [
+            5,
+            101,
+            "2024-01-02 09:00:00",
+            "view",
+            "2024-01-02 09:01:00",
+            "2024-01-02 09:01:00"
+          ]
+        ]
+      }
+    ]
+  },
+  "038_inventory_stockout_risk": {
+    "question": "Flag products that may stock out based on recent sales velocity, current inventory, lead time, and the next open purchase order.\n\nUse an as-of date of 2024-05-15.\n\nRules:\n- net_available_units = on hand units minus reserved units\n- recent_7d_units = units sold from 2024-05-09 through 2024-05-15\n- avg_daily_units = recent_7d_units / 7\n- days_of_cover = net_available_units / avg_daily_units\n- Risk is critical when days of cover is at or below lead time, or net availability is at or below safety stock\n- Risk is watch when days of cover is within 7 days after lead time\n- Products with no recent demand should be labeled no_recent_demand",
+    "tables": "-- Challenge 038: Inventory stockout risk\n--\n-- Scenario:\n-- A warehouse team wants to find products that may stock out before replenishment.\n-- Combine recent sales velocity, current available inventory, supplier lead time,\n-- safety stock, and the next open purchase order.\n--\n-- Use as-of date: 2024-05-15\n-- Recent sales window: 2024-05-09 through 2024-05-15\n--\n-- Output per product:\n-- product_id | sku | net_available_units | recent_7d_units | avg_daily_units | days_of_cover | next_open_po_date | risk_level\n\nDROP TABLE IF EXISTS purchase_orders;\nDROP TABLE IF EXISTS sales;\nDROP TABLE IF EXISTS inventory;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INTEGER PRIMARY KEY,\n  sku TEXT NOT NULL,\n  category TEXT NOT NULL,\n  lead_time_days INTEGER NOT NULL,\n  safety_stock_units INTEGER NOT NULL\n);\n\nCREATE TABLE inventory (\n  product_id INTEGER PRIMARY KEY,\n  on_hand_units INTEGER NOT NULL,\n  reserved_units INTEGER NOT NULL\n);\n\nCREATE TABLE sales (\n  sale_id INTEGER PRIMARY KEY,\n  product_id INTEGER NOT NULL,\n  sold_date TEXT NOT NULL,\n  units_sold INTEGER NOT NULL\n);\n\nCREATE TABLE purchase_orders (\n  po_id INTEGER PRIMARY KEY,\n  product_id INTEGER NOT NULL,\n  due_date TEXT NOT NULL,\n  units_ordered INTEGER NOT NULL,\n  status TEXT NOT NULL\n);\n\nINSERT INTO products (product_id, sku, category, lead_time_days, safety_stock_units) VALUES\n  (101, 'WIDGET-A', 'widgets', 10, 20),\n  (102, 'FILTER-B', 'filters', 6, 10),\n  (103, 'PUMP-C', 'pumps', 14, 15),\n  (104, 'SENSOR-D', 'sensors', 7, 5);\n\nINSERT INTO inventory (product_id, on_hand_units, reserved_units) VALUES\n  (101, 72, 12),\n  (102, 130, 10),\n  (103, 65, 15),\n  (104, 8, 0);\n\nINSERT INTO sales (sale_id, product_id, sold_date, units_sold) VALUES\n  (1, 101, '2024-05-02', 30),\n  (2, 101, '2024-05-09', 8),\n  (3, 101, '2024-05-10', 10),\n  (4, 101, '2024-05-11', 12),\n  (5, 101, '2024-05-12', 9),\n  (6, 101, '2024-05-13', 11),\n  (7, 101, '2024-05-14', 10),\n  (8, 101, '2024-05-15', 10),\n  (9, 102, '2024-05-09', 4),\n  (10, 102, '2024-05-10', 8),\n  (11, 102, '2024-05-12', 6),\n  (12, 102, '2024-05-14', 10),\n  (13, 102, '2024-05-15', 14),\n  (14, 103, '2024-05-09', 2),\n  (15, 103, '2024-05-10', 3),\n  (16, 103, '2024-05-11', 4),\n  (17, 103, '2024-05-12', 3),\n  (18, 103, '2024-05-14', 5),\n  (19, 103, '2024-05-15', 4),\n  (20, 104, '2024-05-07', 5);\n\nINSERT INTO purchase_orders (po_id, product_id, due_date, units_ordered, status) VALUES\n  (1, 101, '2024-05-22', 80, 'open'),\n  (2, 101, '2024-06-05', 120, 'open'),\n  (3, 102, '2024-05-25', 60, 'open'),\n  (4, 102, '2024-05-18', 30, 'closed'),\n  (5, 103, '2024-06-01', 40, 'open'),\n  (6, 104, '2024-05-25', 20, 'open');",
+    "query": "-- Output columns:\n-- product_id | sku | net_available_units | recent_7d_units | avg_daily_units | days_of_cover | next_open_po_date | risk_level\n\nWITH params AS (\n  SELECT date('2024-05-15') AS as_of_date\n),\nrecent_sales AS (\n  SELECT\n    p.product_id,\n    COALESCE(SUM(\n      CASE\n        WHEN date(s.sold_date) BETWEEN date(params.as_of_date, '-6 day') AND params.as_of_date\n        THEN s.units_sold\n        ELSE 0\n      END\n    ), 0) AS recent_7d_units\n  FROM products p\n  CROSS JOIN params\n  LEFT JOIN sales s ON s.product_id = p.product_id\n  GROUP BY p.product_id\n),\nnext_purchase_order AS (\n  SELECT\n    product_id,\n    MIN(date(due_date)) AS next_open_po_date\n  FROM purchase_orders\n  WHERE status = 'open'\n  GROUP BY product_id\n),\nmetrics AS (\n  SELECT\n    p.product_id,\n    p.sku,\n    p.lead_time_days,\n    p.safety_stock_units,\n    i.on_hand_units - i.reserved_units AS net_available_units,\n    rs.recent_7d_units,\n    ROUND(rs.recent_7d_units / 7.0, 2) AS avg_daily_units,\n    CASE\n      WHEN rs.recent_7d_units = 0 THEN NULL\n      ELSE ROUND((i.on_hand_units - i.reserved_units) * 7.0 / rs.recent_7d_units, 2)\n    END AS days_of_cover,\n    npo.next_open_po_date\n  FROM products p\n  JOIN inventory i ON i.product_id = p.product_id\n  JOIN recent_sales rs ON rs.product_id = p.product_id\n  LEFT JOIN next_purchase_order npo ON npo.product_id = p.product_id\n),\nscored AS (\n  SELECT\n    product_id,\n    sku,\n    net_available_units,\n    recent_7d_units,\n    avg_daily_units,\n    days_of_cover,\n    next_open_po_date,\n    CASE\n      WHEN recent_7d_units = 0 THEN 'no_recent_demand'\n      WHEN net_available_units <= safety_stock_units THEN 'critical'\n      WHEN days_of_cover <= lead_time_days THEN 'critical'\n      WHEN days_of_cover <= lead_time_days + 7 THEN 'watch'\n      ELSE 'healthy'\n    END AS risk_level\n  FROM metrics\n)\nSELECT\n  product_id,\n  sku,\n  net_available_units,\n  recent_7d_units,\n  avg_daily_units,\n  days_of_cover,\n  next_open_po_date,\n  risk_level\nFROM scored\nORDER BY product_id;",
+    "expected": [
+      {
+        "columns": [
+          "product_id",
+          "sku",
+          "net_available_units",
+          "recent_7d_units",
+          "avg_daily_units",
+          "days_of_cover",
+          "next_open_po_date",
+          "risk_level"
+        ],
+        "rows": [
+          [
+            101,
+            "WIDGET-A",
+            60,
+            70,
+            10.0,
+            6.0,
+            "2024-05-22",
+            "critical"
+          ],
+          [
+            102,
+            "FILTER-B",
+            120,
+            42,
+            6.0,
+            20.0,
+            "2024-05-25",
+            "healthy"
+          ],
+          [
+            103,
+            "PUMP-C",
+            50,
+            21,
+            3.0,
+            16.67,
+            "2024-06-01",
+            "watch"
+          ],
+          [
+            104,
+            "SENSOR-D",
+            8,
+            0,
+            0.0,
+            null,
+            "2024-05-25",
+            "no_recent_demand"
+          ]
+        ]
+      }
+    ]
+  },
+  "039_trial_to_paid_conversion": {
+    "question": "Measure trial conversion by signup cohort and trial plan using 14-day and 30-day conversion windows.\n\nFor each signup cohort month and trial plan, calculate:\n- number of trials\n- users who converted to paid within 14 days\n- users who converted to paid within 30 days\n- 30-day conversion rate\n- average days to paid conversion within 30 days\n- new monthly recurring revenue from 30-day conversions",
+    "tables": "-- Challenge 039: Trial to paid conversion\n--\n-- Scenario:\n-- A SaaS team wants cohort conversion metrics by trial plan.\n-- Use the first active paid subscription after signup for each user.\n--\n-- Output by signup cohort month and trial plan:\n-- cohort_month | trial_plan | trials | converted_14d | converted_30d | conversion_30d_pct | avg_days_to_paid_30d | new_mrr_30d\n\nDROP TABLE IF EXISTS subscriptions;\nDROP TABLE IF EXISTS trial_signups;\n\nCREATE TABLE trial_signups (\n  user_id INTEGER PRIMARY KEY,\n  signup_date TEXT NOT NULL,\n  trial_plan TEXT NOT NULL,\n  acquisition_channel TEXT NOT NULL\n);\n\nCREATE TABLE subscriptions (\n  subscription_id INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  started_date TEXT NOT NULL,\n  paid_plan TEXT NOT NULL,\n  monthly_amount REAL NOT NULL,\n  status TEXT NOT NULL\n);\n\nINSERT INTO trial_signups (user_id, signup_date, trial_plan, acquisition_channel) VALUES\n  (1, '2024-01-03', 'basic', 'search'),\n  (2, '2024-01-08', 'basic', 'partner'),\n  (3, '2024-01-20', 'pro', 'search'),\n  (4, '2024-01-28', 'pro', 'organic'),\n  (5, '2024-02-02', 'basic', 'organic'),\n  (6, '2024-02-09', 'basic', 'search'),\n  (7, '2024-02-11', 'pro', 'partner'),\n  (8, '2024-02-18', 'pro', 'search'),\n  (9, '2024-03-01', 'basic', 'organic'),\n  (10, '2024-03-05', 'pro', 'search');\n\nINSERT INTO subscriptions (subscription_id, user_id, started_date, paid_plan, monthly_amount, status) VALUES\n  (101, 1, '2024-01-10', 'basic_paid', 29.00, 'active'),\n  (102, 2, '2024-02-12', 'basic_paid', 29.00, 'active'),\n  (103, 3, '2024-02-01', 'pro_paid', 99.00, 'active'),\n  (104, 5, '2024-02-18', 'basic_paid', 29.00, 'active'),\n  (105, 6, '2024-03-15', 'basic_paid', 29.00, 'active'),\n  (106, 7, '2024-02-20', 'pro_paid', 99.00, 'active'),\n  (107, 8, '2024-03-17', 'pro_paid', 99.00, 'active'),\n  (108, 9, '2024-03-04', 'basic_paid', 29.00, 'active'),\n  (109, 10, '2024-04-10', 'pro_paid', 99.00, 'active'),\n  (110, 7, '2024-03-20', 'pro_paid', 99.00, 'active');",
+    "query": "-- Output columns:\n-- cohort_month | trial_plan | trials | converted_14d | converted_30d | conversion_30d_pct | avg_days_to_paid_30d | new_mrr_30d\n\nWITH first_paid AS (\n  SELECT\n    user_id,\n    date(started_date) AS started_date,\n    paid_plan,\n    monthly_amount,\n    ROW_NUMBER() OVER (\n      PARTITION BY user_id\n      ORDER BY date(started_date), subscription_id\n    ) AS rn\n  FROM subscriptions\n  WHERE status = 'active'\n),\ntrial_outcomes AS (\n  SELECT\n    substr(ts.signup_date, 1, 7) AS cohort_month,\n    ts.trial_plan,\n    ts.user_id,\n    CASE\n      WHEN fp.started_date IS NULL THEN NULL\n      WHEN fp.started_date < date(ts.signup_date) THEN NULL\n      ELSE CAST(julianday(fp.started_date) - julianday(ts.signup_date) AS INTEGER)\n    END AS days_to_paid,\n    fp.monthly_amount\n  FROM trial_signups ts\n  LEFT JOIN first_paid fp\n    ON fp.user_id = ts.user_id\n   AND fp.rn = 1\n)\nSELECT\n  cohort_month,\n  trial_plan,\n  COUNT(*) AS trials,\n  SUM(CASE WHEN days_to_paid BETWEEN 0 AND 14 THEN 1 ELSE 0 END) AS converted_14d,\n  SUM(CASE WHEN days_to_paid BETWEEN 0 AND 30 THEN 1 ELSE 0 END) AS converted_30d,\n  ROUND(100.0 * SUM(CASE WHEN days_to_paid BETWEEN 0 AND 30 THEN 1 ELSE 0 END) / COUNT(*), 2) AS conversion_30d_pct,\n  ROUND(AVG(CASE WHEN days_to_paid BETWEEN 0 AND 30 THEN days_to_paid END), 2) AS avg_days_to_paid_30d,\n  COALESCE(SUM(CASE WHEN days_to_paid BETWEEN 0 AND 30 THEN monthly_amount ELSE 0 END), 0) AS new_mrr_30d\nFROM trial_outcomes\nGROUP BY cohort_month, trial_plan\nORDER BY cohort_month, trial_plan;",
+    "expected": [
+      {
+        "columns": [
+          "cohort_month",
+          "trial_plan",
+          "trials",
+          "converted_14d",
+          "converted_30d",
+          "conversion_30d_pct",
+          "avg_days_to_paid_30d",
+          "new_mrr_30d"
+        ],
+        "rows": [
+          [
+            "2024-01",
+            "basic",
+            2,
+            1,
+            1,
+            50.0,
+            7.0,
+            29.0
+          ],
+          [
+            "2024-01",
+            "pro",
+            2,
+            1,
+            1,
+            50.0,
+            12.0,
+            99.0
+          ],
+          [
+            "2024-02",
+            "basic",
+            2,
+            0,
+            1,
+            50.0,
+            16.0,
+            29.0
+          ],
+          [
+            "2024-02",
+            "pro",
+            2,
+            1,
+            2,
+            100.0,
+            18.5,
+            198.0
+          ],
+          [
+            "2024-03",
+            "basic",
+            1,
+            1,
+            1,
+            100.0,
+            3.0,
+            29.0
+          ],
+          [
+            "2024-03",
+            "pro",
+            1,
+            0,
+            0,
+            0.0,
+            null,
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "040_revenue_leakage_audit": {
+    "question": "Reconcile completed orders against payments and refunds, then label revenue issues by priority.\n\nThis is the hardest challenge in the current set. It combines order totals, discounts, tax, successful payments, duplicate payment references, completed refunds, and variance classification.\n\nIssue priority:\n1. missing_payment\n2. duplicate_payment\n3. underpaid\n4. overpaid\n5. ok\n\nOnly non-ok orders should appear in the final output.",
+    "tables": "-- Challenge 040: Revenue leakage audit\n--\n-- Scenario:\n-- A finance/data team needs to reconcile completed orders against payments and refunds.\n-- Expected order amount comes from item totals minus discounts, plus tax.\n-- Net collected comes from successful payments minus completed refunds.\n--\n-- Output only orders with an issue:\n-- order_id | expected_amount | successful_payments | duplicate_successful_payments | completed_refunds | net_collected | variance | issue_type\n\nDROP TABLE IF EXISTS refunds;\nDROP TABLE IF EXISTS payments;\nDROP TABLE IF EXISTS order_discounts;\nDROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\n\nCREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  order_date TEXT NOT NULL,\n  status TEXT NOT NULL,\n  tax_rate REAL NOT NULL\n);\n\nCREATE TABLE order_items (\n  item_id INTEGER PRIMARY KEY,\n  order_id INTEGER NOT NULL,\n  sku TEXT NOT NULL,\n  quantity INTEGER NOT NULL,\n  unit_price REAL NOT NULL\n);\n\nCREATE TABLE order_discounts (\n  discount_id INTEGER PRIMARY KEY,\n  order_id INTEGER NOT NULL,\n  discount_amount REAL NOT NULL,\n  reason TEXT NOT NULL\n);\n\nCREATE TABLE payments (\n  payment_id INTEGER PRIMARY KEY,\n  order_id INTEGER NOT NULL,\n  payment_ref TEXT NOT NULL,\n  paid_at TEXT NOT NULL,\n  amount REAL NOT NULL,\n  status TEXT NOT NULL\n);\n\nCREATE TABLE refunds (\n  refund_id INTEGER PRIMARY KEY,\n  order_id INTEGER NOT NULL,\n  refund_amount REAL NOT NULL,\n  status TEXT NOT NULL\n);\n\nINSERT INTO orders (order_id, customer_id, order_date, status, tax_rate) VALUES\n  (501, 1001, '2024-04-01', 'completed', 0.08),\n  (502, 1002, '2024-04-02', 'completed', 0.08),\n  (503, 1003, '2024-04-03', 'completed', 0.10),\n  (504, 1004, '2024-04-04', 'completed', 0.08),\n  (505, 1005, '2024-04-05', 'completed', 0.08),\n  (506, 1006, '2024-04-06', 'completed', 0.08);\n\nINSERT INTO order_items (item_id, order_id, sku, quantity, unit_price) VALUES\n  (1, 501, 'KIT-A', 2, 50.00),\n  (2, 502, 'KIT-B', 1, 80.00),\n  (3, 503, 'KIT-C', 3, 40.00),\n  (4, 504, 'KIT-D', 1, 60.00),\n  (5, 505, 'KIT-E', 1, 200.00),\n  (6, 506, 'KIT-F', 1, 30.00);\n\nINSERT INTO order_discounts (discount_id, order_id, discount_amount, reason) VALUES\n  (1, 501, 10.00, 'promo'),\n  (2, 503, 20.00, 'retention_credit');\n\nINSERT INTO payments (payment_id, order_id, payment_ref, paid_at, amount, status) VALUES\n  (1, 501, 'pay-501', '2024-04-01 10:15:00', 97.20, 'succeeded'),\n  (2, 502, 'pay-502-failed', '2024-04-02 11:00:00', 86.40, 'failed'),\n  (3, 503, 'pay-503', '2024-04-03 12:05:00', 90.00, 'succeeded'),\n  (4, 504, 'pay-504', '2024-04-04 09:30:00', 64.80, 'succeeded'),\n  (5, 504, 'pay-504', '2024-04-04 09:31:00', 64.80, 'succeeded'),\n  (6, 505, 'pay-505', '2024-04-05 14:20:00', 216.00, 'succeeded'),\n  (7, 506, 'pay-506', '2024-04-06 16:45:00', 40.00, 'succeeded');\n\nINSERT INTO refunds (refund_id, order_id, refund_amount, status) VALUES\n  (1, 505, 50.00, 'completed'),\n  (2, 501, 10.00, 'voided');",
+    "query": "-- Output columns:\n-- order_id | expected_amount | successful_payments | duplicate_successful_payments | completed_refunds | net_collected | variance | issue_type\n\nWITH item_totals AS (\n  SELECT\n    order_id,\n    SUM(quantity * unit_price) AS item_total\n  FROM order_items\n  GROUP BY order_id\n),\ndiscount_totals AS (\n  SELECT\n    order_id,\n    SUM(discount_amount) AS discount_total\n  FROM order_discounts\n  GROUP BY order_id\n),\npayment_totals AS (\n  SELECT\n    order_id,\n    COUNT(*) AS successful_payments,\n    COUNT(*) - COUNT(DISTINCT payment_ref) AS duplicate_successful_payments,\n    SUM(amount) AS successful_payment_amount\n  FROM payments\n  WHERE status = 'succeeded'\n  GROUP BY order_id\n),\nrefund_totals AS (\n  SELECT\n    order_id,\n    SUM(refund_amount) AS completed_refunds\n  FROM refunds\n  WHERE status = 'completed'\n  GROUP BY order_id\n),\naudit_base AS (\n  SELECT\n    o.order_id,\n    ROUND((it.item_total - COALESCE(dt.discount_total, 0)) * (1 + o.tax_rate), 2) AS expected_amount,\n    COALESCE(pt.successful_payments, 0) AS successful_payments,\n    COALESCE(pt.duplicate_successful_payments, 0) AS duplicate_successful_payments,\n    COALESCE(rt.completed_refunds, 0) AS completed_refunds,\n    ROUND(COALESCE(pt.successful_payment_amount, 0) - COALESCE(rt.completed_refunds, 0), 2) AS net_collected\n  FROM orders o\n  JOIN item_totals it ON it.order_id = o.order_id\n  LEFT JOIN discount_totals dt ON dt.order_id = o.order_id\n  LEFT JOIN payment_totals pt ON pt.order_id = o.order_id\n  LEFT JOIN refund_totals rt ON rt.order_id = o.order_id\n  WHERE o.status = 'completed'\n),\nclassified AS (\n  SELECT\n    order_id,\n    expected_amount,\n    successful_payments,\n    duplicate_successful_payments,\n    completed_refunds,\n    net_collected,\n    ROUND(net_collected - expected_amount, 2) AS variance,\n    CASE\n      WHEN successful_payments = 0 THEN 'missing_payment'\n      WHEN duplicate_successful_payments > 0 THEN 'duplicate_payment'\n      WHEN net_collected - expected_amount < -0.01 THEN 'underpaid'\n      WHEN net_collected - expected_amount > 0.01 THEN 'overpaid'\n      ELSE 'ok'\n    END AS issue_type\n  FROM audit_base\n)\nSELECT\n  order_id,\n  expected_amount,\n  successful_payments,\n  duplicate_successful_payments,\n  completed_refunds,\n  net_collected,\n  variance,\n  issue_type\nFROM classified\nWHERE issue_type <> 'ok'\nORDER BY order_id;",
+    "expected": [
+      {
+        "columns": [
+          "order_id",
+          "expected_amount",
+          "successful_payments",
+          "duplicate_successful_payments",
+          "completed_refunds",
+          "net_collected",
+          "variance",
+          "issue_type"
+        ],
+        "rows": [
+          [
+            502,
+            86.4,
+            0,
+            0,
+            0,
+            0.0,
+            -86.4,
+            "missing_payment"
+          ],
+          [
+            503,
+            110.0,
+            1,
+            0,
+            0,
+            90.0,
+            -20.0,
+            "underpaid"
+          ],
+          [
+            504,
+            64.8,
+            2,
+            1,
+            0,
+            129.6,
+            64.8,
+            "duplicate_payment"
+          ],
+          [
+            505,
+            216.0,
+            1,
+            0,
+            50.0,
+            166.0,
+            -50.0,
+            "underpaid"
+          ],
+          [
+            506,
+            32.4,
+            1,
+            0,
+            0,
+            40.0,
+            7.6,
+            "overpaid"
+          ]
+        ]
+      }
+    ]
+  }
+}

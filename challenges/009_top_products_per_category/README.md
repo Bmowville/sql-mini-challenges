@@ -1,37 +1,14 @@
-\# Challenge 009: Top products per category
+# Challenge 009 - Top products per category
 
+Rank products by revenue within each category. Return the top three distinct revenue totals and all products tied at those amounts.
 
+Calculate revenue by multiplying units sold by the unit price. Return the category, product name, revenue in dollars and revenue rank.
 
-Goal: return the top 3 products by total revenue within each category.
+## Run in SQLite
 
+From this challenge folder, open SQLite and run both files in order.
 
-
-\## Files
-
-\- `schema.sql` creates tables + inserts sample data
-
-\- `solution.sql` returns the top products per category
-
-
-
-\## Run (SQLite)
-
-
-
-Windows CMD:
-
-
-
-```bash
-
-type challenges\\009\_top\_products\_per\_category\\schema.sql challenges\\009\_top\_products\_per\_category\\solution.sql | sqlite3
-
+```sql
+.read schema.sql
+.read solution.sql
 ```
-
-## Output
-
-Columns:
-- category
-- product
-- revenue_usd
-- rank_in_category
