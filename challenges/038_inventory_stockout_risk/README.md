@@ -1,6 +1,6 @@
 # Challenge 038: Inventory stockout risk
 
-Goal: flag products that may stock out based on recent sales velocity, current inventory, lead time, and the next open purchase order.
+Which products are running low? Use the last seven days of sales, available stock and restocking time to rate the risk. Include the next order date in the results.
 
 Use an as-of date of `2024-05-15`.
 
@@ -9,8 +9,8 @@ Rules:
 - `recent_7d_units` = units sold from `2024-05-09` through `2024-05-15`
 - `avg_daily_units` = `recent_7d_units / 7`
 - `days_of_cover` = `net_available_units / avg_daily_units`
-- Risk is `critical` when days of cover is at or below lead time, or net availability is at or below safety stock
-- Risk is `watch` when days of cover is within 7 days after lead time
+- For products with recent sales, risk is `critical` when days of cover is at or below lead time, or net availability is at or below safety stock
+- If the risk is not critical, use `watch` when days of cover is within 7 days after lead time. Otherwise use `healthy`.
 - Products with no recent demand should be labeled `no_recent_demand`
 
 ## Files
