@@ -1,4 +1,4 @@
-.lab { padding: 26px 0 70px; max-width: 1040px; }
+.lab { padding: 26px 0 70px; max-width: 1200px; }
 .lab h1 { font-size:clamp(1.75rem,4vw,3rem); line-height:1.12; margin:6px 0 12px; }
 .lab h3 { margin: 16px 0 6px; }
 .lab p { max-width: 82ch; }
@@ -23,7 +23,7 @@
   width:100%;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:10px;margin:10px 0;max-height:550px;overflow:auto; }
 .lab .result { overflow:auto;max-height:480px; }
 .lab table { width:100%;border-collapse:collapse;font:14px/1.55 Consolas,monospace;white-space:nowrap; }
-.lab th,.lab td { text-align:left;padding:10px 12px;border-bottom:1px solid var(--line); }
+.lab th,.lab td { text-align:left;padding:10px 8px;border-bottom:1px solid var(--line); }
 .lab th { position:sticky;top:0;background:var(--bg);color:var(--text); }
 .lab #status { color:var(--muted); font-weight:600;overflow-wrap:anywhere; }
 @media(max-width:700px) {

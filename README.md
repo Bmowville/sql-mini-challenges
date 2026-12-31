@@ -2,9 +2,11 @@
 
 [![SQL validation](https://github.com/Bmowville/sql-mini-challenges/actions/workflows/sql-validation.yml/badge.svg)](https://github.com/Bmowville/sql-mini-challenges/actions/workflows/sql-validation.yml)
 
-Short SQL case studies (SQLite/Postgres style): cleaning, aggregation, window functions, and analytics.
+I put together 40 SQL problems you can [run in your browser](https://bmowville.github.io/sql-mini-challenges/). Each comes with a question, a small set of tables and a working query you can change.
 
-![SQL Mini Challenges project site](docs/assets/sql-mini-challenges-home.png)
+[Try the inventory problem](https://bmowville.github.io/sql-mini-challenges/challenge.html?id=038_inventory_stockout_risk). It uses the last week of sales to check which products are running low.
+
+![The inventory query running in SQLite with four matching results](docs/assets/inventory-query.png)
 
 ## Start here
 | Goal | Where to go |
@@ -25,13 +27,6 @@ Open a challenge and select **Query**. Edit the SQL, then choose **Run SQL** or 
 The browser uses [sql.js 1.17.0](https://github.com/sql-js/sql.js/tree/v1.17.0) with its [license](docs/vendor/sqljs/LICENSE). The worker stops after ten seconds and limits the output size. Nothing runs on a remote database.
 
 After editing a challenge, run `python scripts/validate_challenges.py`, `python scripts/check_calendar_weeks.py` and `python scripts/build_viewer.py`. Serve the docs folder over HTTP for local testing.
-
-## What’s inside
-- Each challenge has a small dataset schema + a question
-- Solutions are written in plain SQL
-- Focus is on readable queries you could use in real work
-  
-Tip: Each challenge folder includes its own README with the question, expected output, and run command.
 
 ## Skill map
 | Skill area | Good starting points |
