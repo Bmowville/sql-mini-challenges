@@ -11,12 +11,20 @@ Short SQL case studies (SQLite/Postgres style): cleaning, aggregation, window fu
 | --- | --- |
 | Shareable project overview | [Project site](https://bmowville.github.io/sql-mini-challenges/) |
 | Find a challenge by topic | [Challenge finder](https://bmowville.github.io/sql-mini-challenges/#challenge-finder) |
-| Read a challenge in the browser | [Challenge viewer](https://bmowville.github.io/sql-mini-challenges/challenge.html?id=038_inventory_stockout_risk) |
+| Run SQL in the browser | [Challenge viewer](https://bmowville.github.io/sql-mini-challenges/challenge.html?id=038_inventory_stockout_risk) |
 | Try one challenge quickly | [001 Passenger survival](challenges/001_passenger_survival) |
 | Follow a structured path | [Learning paths](docs/learning-paths.md) |
 | Suggest a new challenge | [Challenge roadmap](docs/challenge-roadmap.md) |
 | Add or improve a challenge | [Contributing guide](CONTRIBUTING.md) |
 | Report unclear output or a broken command | [Open an issue](https://github.com/Bmowville/sql-mini-challenges/issues/new/choose) |
+
+## Try a query
+
+Open a challenge and select **Query**. Edit the SQL, then choose **Run SQL** or press Ctrl+Enter. Each run starts from the original tables in a new, in-memory SQLite database. **Results** shows the expected rows. **Reset query** restores the supplied SQL.
+
+The browser uses [sql.js 1.17.0](https://github.com/sql-js/sql.js/tree/v1.17.0) with its [license](docs/vendor/sqljs/LICENSE). The worker stops after ten seconds and limits the output size. Nothing runs on a remote database.
+
+After editing a challenge, run `python scripts/validate_challenges.py`, `python scripts/check_calendar_weeks.py` and `python scripts/build_viewer.py`. Serve the docs folder over HTTP for local testing.
 
 ## What’s inside
 - Each challenge has a small dataset schema + a question
@@ -125,4 +133,3 @@ python scripts/validate_challenges.py --write-expected
 New challenge ideas and fixes are welcome. Start with the [challenge roadmap](docs/challenge-roadmap.md) for candidate ideas, then see [CONTRIBUTING.md](CONTRIBUTING.md) for the challenge format, SQL style, and validation checklist.
 
 Last updated: 2026-06-23
-

@@ -11,7 +11,7 @@ WITH base AS (
 weeks AS (
   SELECT
     user_id,
-    date(d, 'weekday 1', '-7 days') AS week_start
+    date(d, '-6 days', 'weekday 1') AS week_start
   FROM base
 )
 SELECT

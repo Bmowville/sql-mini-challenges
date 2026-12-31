@@ -20,3 +20,7 @@ jobs:
           python-version: "3.11"
       - name: Validate expected outputs
         run: python scripts/validate_challenges.py
+      - name: Check Monday dates and missing weeks
+        run: python scripts/check_calendar_weeks.py
+      - name: Check browser data
+        run: python scripts/build_viewer.py --check
